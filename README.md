@@ -1,6 +1,6 @@
-# Público & Desempenho
+# Jogos e Gols
 
-Aplicação web estática (HTML, CSS, JavaScript) conectada ao projeto Supabase `publico_desempenho`. O banco já foi estruturado e não usa dados de demonstração.
+Aplicação web estática (HTML, CSS, JavaScript) conectada ao projeto Supabase. O banco já foi estruturado e não usa dados de demonstração.
 
 ## Executar localmente
 

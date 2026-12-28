@@ -50,7 +50,7 @@ class SPAHandler(http.server.SimpleHTTPRequestHandler):
         req = urllib.request.Request(
             raw_url,
             headers={
-                "User-Agent": "Mozilla/5.0 (compatible; PublicoDesempenho/1.0)",
+                "User-Agent": "Mozilla/5.0 (compatible; JogosEGols/1.0)",
                 "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
             },
         )
@@ -97,7 +97,7 @@ class SPAHandler(http.server.SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     socketserver.TCPServer.allow_reuse_address = True
     with socketserver.TCPServer(("", PORT), SPAHandler) as httpd:
-        print(f"Publico & Desempenho rodando em http://localhost:{PORT}")
+        print(f"Jogos e Gols rodando em http://localhost:{PORT}")
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:
