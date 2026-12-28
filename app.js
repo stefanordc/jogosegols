@@ -7991,52 +7991,68 @@ async function evaluateAndPrepareAutoSave(item,queue,otherPendingItems=[]){
     savedSummary
   };
 }
-async function runAutoSavePassOnBatchQueue(queue){
-  if(!queue?.items?.length)return {autoSavedCount:0,remainingPending:0,lastSummary:''};
+async function runAutoSavePassOnBatchQueue(queue,{startIndex=0,stopOnDivergence=true,onProgress=null}={}){
+  if(!queue?.items?.length)return {autoSavedCount:0,skippedInPass:0,remainingPending:0,lastSummary:'',stoppedAtIndex:-1};
+  const total=queue.items.length;
   let autoSavedCount=0;
+  let skippedInPass=0;
   let lastSummary='';
-  let savedInPass=0;
+  let stoppedAtIndex=-1;
   const allNewLinks=[];
-  do{
-    savedInPass=0;
-    for(const item of queue.items){
-      if(item.status!=='pending')continue;
-      const otherPending=queue.items.filter(it=>it.status==='pending'&&it.id!==item.id);
-      const res=await evaluateAndPrepareAutoSave(item,queue,otherPending);
-      if(res.duplicate){
-        item.status='skipped';
-        item.divergenceReasons=[];
-        continue;
-      }
-      if(!res.ok){
-        item.divergenceReasons=res.reasons||['Divergência detectada — revise antes de salvar.'];
-        continue;
-      }
-      const handle=enqueueBackgroundGameSave({
-        editId:res.editId,
-        gamePayload:res.gamePayload,
-        lineupRows:res.lineupRows,
-        goalRows:res.goalRows,
-        assistRows:res.assistRows,
-        goalEventRows:res.goalEventRows,
-        futureGameId:res.futureGameId
-      });
-      item.status='saved';
-      item.autoSaved=true;
-      item.divergenceReasons=[];
-      item.savedGameId=handle.tempId;
-      item.savedLabel=res.savedSummary;
-      queue.lastSavedItemId=item.id;
-      queue.lastSavedGameId=handle.tempId;
-      if(res.gamePayload.campeonato_id)queue.lastCampId=res.gamePayload.campeonato_id;
-      if(res.gamePayload.rodada)queue.lastRodada=res.gamePayload.rodada;
-      lastInsertedGame={id:handle.tempId,label:res.savedSummary,batchItemId:item.id};
-      if(res.newLinkRows?.length)allNewLinks.push(...res.newLinkRows);
-      savedInPass++;
-      autoSavedCount++;
-      lastSummary=res.savedSummary;
+  const order=[];
+  const normStart=Math.max(0,Math.min(total-1,Number(startIndex)||0));
+  for(let i=normStart;i<total;i++)order.push(i);
+  for(let i=0;i<normStart;i++)order.push(i);
+
+  let processed=0;
+  for(const idx of order){
+    const item=queue.items[idx];
+    if(!item||item.status!=='pending')continue;
+    processed++;
+    const label=`${item.casaRaw||'Casa'} x ${item.foraRaw||'Fora'}`;
+    if(onProgress){
+      onProgress({index:idx,processed,total,autoSavedCount,skippedInPass,label});
+      await new Promise(r=>setTimeout(r,0));
     }
-  }while(savedInPass>0);
+    const otherPending=queue.items.filter(it=>it.status==='pending'&&it.id!==item.id);
+    const res=await evaluateAndPrepareAutoSave(item,queue,otherPending);
+    if(res.duplicate){
+      item.status='skipped';
+      item.divergenceReasons=[];
+      skippedInPass++;
+      continue;
+    }
+    if(!res.ok){
+      item.divergenceReasons=res.reasons||['Divergência detectada — revise antes de salvar.'];
+      if(stopOnDivergence){
+        stoppedAtIndex=idx;
+        break;
+      }
+      continue;
+    }
+    const handle=enqueueBackgroundGameSave({
+      editId:res.editId,
+      gamePayload:res.gamePayload,
+      lineupRows:res.lineupRows,
+      goalRows:res.goalRows,
+      assistRows:res.assistRows,
+      goalEventRows:res.goalEventRows,
+      futureGameId:res.futureGameId
+    });
+    item.status='saved';
+    item.autoSaved=true;
+    item.divergenceReasons=[];
+    item.savedGameId=handle.tempId;
+    item.savedLabel=res.savedSummary;
+    queue.lastSavedItemId=item.id;
+    queue.lastSavedGameId=handle.tempId;
+    if(res.gamePayload.campeonato_id)queue.lastCampId=res.gamePayload.campeonato_id;
+    if(res.gamePayload.rodada)queue.lastRodada=res.gamePayload.rodada;
+    lastInsertedGame={id:handle.tempId,label:res.savedSummary,batchItemId:item.id};
+    if(res.newLinkRows?.length)allNewLinks.push(...res.newLinkRows);
+    autoSavedCount++;
+    lastSummary=res.savedSummary;
+  }
 
   if(allNewLinks.length){
     const dedup=new Map();
@@ -8050,24 +8066,32 @@ async function runAutoSavePassOnBatchQueue(queue){
     }).catch(()=>{});
   }
   const remainingPending=queue.items.filter(it=>it.status==='pending').length;
-  return {autoSavedCount,remainingPending,lastSummary};
+  return {autoSavedCount,skippedInPass,remainingPending,lastSummary,stoppedAtIndex};
 }
-async function startLineupBatch(games,{defaultCampId='',defaultRodada='',returnToTab=null,extraNote='',singleMode=false}={}){
+async function startLineupBatch(games,{defaultCampId='',defaultRodada='',returnToTab=null,extraNote='',singleMode=false,onProgress=null}={}){
   if(!games?.length)return;
+  const statusEl=content.querySelector('[data-lineup-status]');
+  const updateStatus=msg=>{
+    if(statusEl){
+      statusEl.textContent=msg;
+      statusEl.classList.remove('error');
+      statusEl.hidden=false;
+    }
+  };
+  updateStatus(`Analisando ${games.length} ${games.length===1?'jogo colado':'jogos colados'}…`);
+  await new Promise(r=>setTimeout(r,0));
+
   const {pending,skippedAlreadyInserted,inferredCampId}=filterPendingBatchGames(games,{defaultCampId,defaultRodada});
   const skippedCount=skippedAlreadyInserted.length;
   if(!pending.length){
     const baseMsg=games.length===1
-      ?'O jogo colado já foi inserido. Nenhum jogo pendente para exibir.'
-      :`Todos os ${games.length} jogos colados já foram inseridos. Nenhum jogo pendente para exibir.`;
+      ?'O jogo colado já foi inserido e foi ignorado.'
+      :`Todos os ${games.length} jogos colados já foram inseridos e foram ignorados.`;
     const msg=extraNote?`${baseMsg} ${extraNote}`:baseMsg;
+    const pasteInput=content.querySelector('[data-lineup-paste]');
+    if(pasteInput)pasteInput.value='';
     notify(msg);
-    const statusEl=content.querySelector('[data-lineup-status]');
-    if(statusEl){
-      statusEl.textContent=msg;
-      statusEl.classList.remove('is-error');
-      statusEl.hidden=false;
-    }
+    updateStatus(msg);
     window.scrollTo({top:0,behavior:'smooth'});
     return;
   }
@@ -8098,15 +8122,19 @@ async function startLineupBatch(games,{defaultCampId='',defaultRodada='',returnT
     returnToTab:returnToTab||'realizados',
     singleMode:Boolean(singleMode)
   };
-  const statusEl=content.querySelector('[data-lineup-status]');
-  if(statusEl){
-    statusEl.textContent=`Validando ${pending.length} ${pending.length===1?'jogo':'jogos'} e salvando automaticamente os que estiverem sem divergência…`;
-    statusEl.classList.remove('error');
-    statusEl.hidden=false;
-  }
-  const {autoSavedCount,remainingPending,lastSummary}=await runAutoSavePassOnBatchQueue(queue);
-  const skippedNote=skippedCount
-    ?` (${skippedCount} ${skippedCount===1?'já inserido ignorado':'já inseridos ignorados'})`
+  updateStatus(`Salvando automaticamente ${pending.length} ${pending.length===1?'jogo':'jogos'} (para apenas se houver divergência)…`);
+  const {autoSavedCount,skippedInPass,remainingPending,lastSummary,stoppedAtIndex}=await runAutoSavePassOnBatchQueue(queue,{
+    startIndex:0,
+    stopOnDivergence:true,
+    onProgress:info=>{
+      const savedTxt=info.autoSavedCount?` · ${info.autoSavedCount} salvo${info.autoSavedCount===1?'':'s'}`:'';
+      updateStatus(`Processando ${info.index+1}/${info.total}: ${info.label}${savedTxt}…`);
+      onProgress?.(info);
+    }
+  });
+  const totalSkipped=skippedCount+skippedInPass;
+  const skippedNote=totalSkipped
+    ?` (${totalSkipped} ${totalSkipped===1?'já inserido ignorado':'já inseridos ignorados'})`
     :'';
 
   if(remainingPending===0){
@@ -8130,8 +8158,8 @@ async function startLineupBatch(games,{defaultCampId='',defaultRodada='',returnT
   }
 
   lineupBatchQueue=queue;
-  const firstPendingIdx=queue.items.findIndex(it=>it.status==='pending');
-  lineupBatchQueue.index=firstPendingIdx>=0?firstPendingIdx:0;
+  const targetIdx=stoppedAtIndex>=0?stoppedAtIndex:queue.items.findIndex(it=>it.status==='pending');
+  lineupBatchQueue.index=targetIdx>=0?targetIdx:0;
   edit=null;
   image=null;
   pendingFuturePrefill=null;
@@ -8143,7 +8171,7 @@ async function startLineupBatch(games,{defaultCampId='',defaultRodada='',returnT
   const autoPart=autoSavedCount
     ?`${autoSavedCount} ${autoSavedCount===1?'jogo salvo':'jogos salvos'} automaticamente · `
     :'';
-  notify(`${autoPart}${remainingPending} ${remainingPending===1?'jogo com divergência':'jogos com divergência'} para revisar${skippedNote}. Abrindo: ${first.casaRaw||'Casa'} x ${first.foraRaw||'Fora'}.${extraNote?' '+extraNote:''}`,true);
+  notify(`${autoPart}Parou por divergência em ${first.casaRaw||'Casa'} x ${first.foraRaw||'Fora'} (${remainingPending} pendente${remainingPending===1?'':'s'} na sequência)${skippedNote}.${extraNote?' '+extraNote:''}`,true);
   window.scrollTo({top:0,behavior:'smooth'});
 }
 async function saveGameWithLineup(gamePayload,lineupRows,goalRows,{assistRows=[],goalEventRows=[],futureGameId=null,returnToTab=null,batchItemId=null,editIdOverride=null}={}){
@@ -8172,8 +8200,9 @@ async function saveGameWithLineup(gamePayload,lineupRows,goalRows,{assistRows=[]
     lastInsertedGame={id:savedRefId,label:savedSummary,batchItemId};
     if(gamePayload.campeonato_id)lineupBatchQueue.lastCampId=gamePayload.campeonato_id;
     if(gamePayload.rodada)lineupBatchQueue.lastRodada=gamePayload.rodada;
-    const {autoSavedCount}=await runAutoSavePassOnBatchQueue(lineupBatchQueue);
-    const nextIdx=findNextUnsavedGameIndex(lineupBatchQueue,lineupBatchQueue.index);
+    const startNext=(lineupBatchQueue.index+1)%lineupBatchQueue.items.length;
+    const {autoSavedCount,stoppedAtIndex}=await runAutoSavePassOnBatchQueue(lineupBatchQueue,{startIndex:startNext,stopOnDivergence:true});
+    const nextIdx=stoppedAtIndex>=0?stoppedAtIndex:findNextUnsavedGameIndex(lineupBatchQueue,lineupBatchQueue.index);
     if(nextIdx>=0){
       lineupBatchQueue.index=nextIdx;
       jogosView='form';
@@ -8181,7 +8210,7 @@ async function saveGameWithLineup(gamePayload,lineupRows,goalRows,{assistRows=[]
       const remainingDiv=lineupBatchQueue.items.filter(it=>it.status==='pending').length;
       const autoExtra=autoSavedCount?` + ${autoSavedCount} ${autoSavedCount===1?'próximo jogo salvo':'próximos jogos salvos'} automaticamente`:'';
       render();
-      notify(`Partida salva${autoExtra}! Próxima divergência (${remainingDiv} restante${remainingDiv===1?'':'s'}): ${nextItem.casaRaw||'Casa'} x ${nextItem.foraRaw||'Fora'}.`,Boolean(nextItem.divergenceReasons?.length));
+      notify(`Partida salva${autoExtra}! Parou por divergência em ${nextItem.casaRaw||'Casa'} x ${nextItem.foraRaw||'Fora'} (${remainingDiv} pendente${remainingDiv===1?'':'s'}).`,Boolean(nextItem.divergenceReasons?.length));
       window.scrollTo({top:0,behavior:'smooth'});
       return;
     }
@@ -11199,16 +11228,24 @@ function renderGameForm(){
     setTimeout(()=>{if(f.isConnected)lineupPasteEl.focus()},0);
   }
 
-  const processLineupPaste=()=>{
+  let isProcessingPaste=false;
+  const processLineupPaste=async()=>{
+    if(isProcessingPaste)return;
     const raw=lineupPasteEl.value;
     if(!raw.trim()){
-      setLineupStatus('Cole as linhas da escalação antes de processar.',true);
+      const msg=currentPasteMode==='batch'
+        ?'Cole as linhas dos jogos na caixa acima antes de iniciar a sequência.'
+        :'Cole as linhas da escalação antes de processar.';
+      setLineupStatus(msg,true);
+      notify(msg,true);
       lineupPasteEl.focus();
       return;
     }
     const multi=parseMultiGameLineupPaste(raw);
     if(!multi.games.length){
-      setLineupStatus('Não foi possível identificar nenhuma linha válida de escalação. Verifique o formato colado.',true);
+      const msg='Não foi possível identificar nenhuma linha válida de escalação. Verifique o formato colado.';
+      setLineupStatus(msg,true);
+      notify(msg,true);
       lineupPasteEl.focus();
       return;
     }
@@ -11218,13 +11255,35 @@ function renderGameForm(){
       const notes=[];
       if(multi.emptyHeaders)notes.push(`${multi.emptyHeaders} cabeçalho(s) sem escalação ignorado(s).`);
       if(multi.orphanLines.length)notes.push(`${multi.orphanLines.length} linha(s) antes do primeiro jogo ignorada(s).`);
-      startLineupBatch(multi.games,{
-        defaultCampId,
-        defaultRodada,
-        returnToTab:returnToTab||'realizados',
-        extraNote:notes.join(' '),
-        singleMode:multi.games.length===1&&currentPasteMode!=='batch'&&!activeFutureGameId
-      });
+      isProcessingPaste=true;
+      const prevBtnText=lineupProcessBtn.textContent;
+      lineupProcessBtn.disabled=true;
+      lineupProcessBtn.textContent='Salvando jogos…';
+      try{
+        await startLineupBatch(multi.games,{
+          defaultCampId,
+          defaultRodada,
+          returnToTab:returnToTab||'realizados',
+          extraNote:notes.join(' '),
+          singleMode:multi.games.length===1&&currentPasteMode!=='batch'&&!activeFutureGameId,
+          onProgress:info=>{
+            if(lineupProcessBtn.isConnected){
+              lineupProcessBtn.textContent=`Salvando ${info.index+1}/${info.total}…`;
+            }
+          }
+        });
+      }catch(err){
+        console.error('Erro ao iniciar sequência de jogos:',err);
+        const errMsg=`Erro ao processar sequência de jogos: ${err?.message||'falha inesperada'}.`;
+        setLineupStatus(errMsg,true);
+        notify(errMsg,true);
+      }finally{
+        isProcessingPaste=false;
+        if(lineupProcessBtn.isConnected){
+          lineupProcessBtn.disabled=false;
+          lineupProcessBtn.textContent=prevBtnText;
+        }
+      }
       return;
     }
     const singleGame=multi.games[0];

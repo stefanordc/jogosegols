@@ -84,3 +84,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 ### Versão 106
 - Colagem em lote/tabular passa a funcionar também a partir da tela de um jogo futuro aberto, ignorando silenciosamente jogos já inseridos sem erro de divergência de clube.
 - Adicionadas colunas de **Minutos jogados** (`jogo_jogadores.minutos_jogados`) e **Minuto do gol** (`jogo_gol_eventos.minuto`) no banco (`migration_minutos.sql`), no formulário de jogos, no auto-save e nas tabelas de jogadores/clubes.
+
+### Versão 107
+- Ao clicar em **Iniciar sequência de jogos**, o app exibe progresso em tempo real no botão e no status, ignora partidas já inseridas e salva cada jogo sem divergência em sequência imediata — parando apenas quando encontra uma divergência e retomando automaticamente os próximos jogos assim que ela é salva.
