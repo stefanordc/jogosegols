@@ -80,3 +80,7 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 105
 - Ao colar jogos (individual ou em lote), partidas sem divergência são salvas automaticamente (com cálculo automático de posições na tabela a partir da 2ª rodada quando as rodadas anteriores estiverem completas); apenas jogos com alguma divergência (jogador não identificado, troca de camisa, gol contra ambíguo, estádio não encontrado, ocupação > 100%, posição pendente, etc.) são exibidos na tela para revisão.
+
+### Versão 106
+- Colagem em lote/tabular passa a funcionar também a partir da tela de um jogo futuro aberto, ignorando silenciosamente jogos já inseridos sem erro de divergência de clube.
+- Adicionadas colunas de **Minutos jogados** (`jogo_jogadores.minutos_jogados`) e **Minuto do gol** (`jogo_gol_eventos.minuto`) no banco (`migration_minutos.sql`), no formulário de jogos, no auto-save e nas tabelas de jogadores/clubes.

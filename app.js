@@ -2099,10 +2099,10 @@ const LAZY_IMAGE_TABLES=new Set(['jogadores','estadios']);
 const TABLE_FETCH_CONFIG={
   jogadores:{select:'id,user_id,nome_popular,nome_completo,posicao,data_nascimento,nacionalidade,valor_mercado,clube_id,numero_camisa,created_at',pageSize:1000},
   estadios:{select:'id,user_id,nome,pais,clube_id,capacidade',pageSize:1000},
-  jogo_jogadores:{select:'id,jogo_id,clube_id,jogador_id,lado,tipo,substituido,ordem,numero_camisa',pageSize:1000},
+  jogo_jogadores:{select:'id,jogo_id,clube_id,jogador_id,lado,tipo,substituido,ordem,numero_camisa,minutos_jogados',pageSize:1000},
   jogo_gols:{select:'id,jogo_id,clube_id,jogador_id,lado,gols',pageSize:1000},
   jogo_assistencias:{select:'id,jogo_id,clube_id,jogador_id,lado,assistencias',pageSize:1000},
-  jogo_gol_eventos:{select:'id,jogo_id,clube_id,lado,autor_id,assistente_id,ordem',pageSize:1000}
+  jogo_gol_eventos:{select:'id,jogo_id,clube_id,lado,autor_id,assistente_id,ordem,minuto',pageSize:1000}
 };
 const IDB_NAME='jg-cache-v1', IDB_VERSION=3;
 let idbPromise=null;
@@ -3667,6 +3667,7 @@ function parseTabularGamesPaste(raw){
         url:'',
         urlSlugName:'',
         externalId:r.externalId,
+        minutos:Number.isInteger(r.minutos)?r.minutos:null,
         _minutes:r.minutos,
         _hasRedCard:r.vermelho.length>0,
         _earliestEventMin:allEvMins.length?Math.min(...allEvMins):999
@@ -3788,7 +3789,7 @@ function parseTabularGamesPaste(raw){
 
     for(const side of ['casa','fora']){
       finalGoals[side].sort((a,b)=>minuteSortValue(a.minute)-minuteSortValue(b.minute));
-      sides[side].goals=finalGoals[side].map(gl=>({autor:gl.autor,assistente:gl.assistente,scoreKey:''}));
+      sides[side].goals=finalGoals[side].map(gl=>({autor:gl.autor,assistente:gl.assistente,minuto:gl.minute||'',scoreKey:''}));
     }
 
     const score={casa:g.golsCasa,fora:g.golsFora};
@@ -6650,12 +6651,12 @@ function buildInitialLineupState(gameId,homeId,awayId,gameObj,override=null){
       savedGoalEvents=override.goalEventRows
         .filter(r=>r.lado===side)
         .sort((a,b)=>(a.ordem||0)-(b.ordem||0))
-        .map(r=>({autor_id:r.autor_id||'',assistente_id:r.assistente_id||''}));
+        .map(r=>({autor_id:r.autor_id||'',assistente_id:r.assistente_id||'',minuto:r.minuto??''}));
     }else if(gameId&&(data.jogo_gol_eventos||[]).some(r=>r.jogo_id===gameId&&r.lado===side)){
       savedGoalEvents=(data.jogo_gol_eventos||[])
         .filter(r=>r.jogo_id===gameId&&r.lado===side)
         .sort((a,b)=>(a.ordem||0)-(b.ordem||0))
-        .map(r=>({autor_id:r.autor_id||'',assistente_id:r.assistente_id||''}));
+        .map(r=>({autor_id:r.autor_id||'',assistente_id:r.assistente_id||'',minuto:r.minuto??''}));
     }else{
       // Compatibilidade com partidas salvas antes de jogo_gol_eventos: expande jogo_gols e jogo_assistencias
       const legacyGoals=override?.goalRows
@@ -6666,7 +6667,7 @@ function buildInitialLineupState(gameId,homeId,awayId,gameObj,override=null){
         : (gameId?(data.jogo_assistencias||[]).filter(r=>r.jogo_id===gameId&&r.lado===side):[]);
       for(const g of legacyGoals){
         const count=Math.max(1,Number(g.gols)||1);
-        for(let k=0;k<count;k++)savedGoalEvents.push({autor_id:g.jogador_id||'',assistente_id:''});
+        for(let k=0;k<count;k++)savedGoalEvents.push({autor_id:g.jogador_id||'',assistente_id:'',minuto:''});
       }
       for(const a of legacyAssists){
         const count=Math.max(1,Number(a.assistencias)||1);
@@ -6680,8 +6681,8 @@ function buildInitialLineupState(gameId,homeId,awayId,gameObj,override=null){
     return {
       clubId:clubId||'',
       formation:side==='casa'?(gameObj?.formacao_casa??''):(gameObj?.formacao_fora??''),
-      starters:Array.from({length:11},(_,i)=>({jogador_id:savedStarters[i]?.jogador_id??'',substituido:Boolean(savedStarters[i]?.substituido),numero_camisa:savedStarters[i]?.numero_camisa??null})),
-      subs:Array.from({length:MAX_SUBS},(_,i)=>({jogador_id:savedSubs[i]?.jogador_id??'',substituido:Boolean(savedSubs[i]?.substituido),numero_camisa:savedSubs[i]?.numero_camisa??null})),
+      starters:Array.from({length:11},(_,i)=>({jogador_id:savedStarters[i]?.jogador_id??'',substituido:Boolean(savedStarters[i]?.substituido),numero_camisa:savedStarters[i]?.numero_camisa??null,minutos_jogados:savedStarters[i]?.minutos_jogados??null})),
+      subs:Array.from({length:MAX_SUBS},(_,i)=>({jogador_id:savedSubs[i]?.jogador_id??'',substituido:Boolean(savedSubs[i]?.substituido),numero_camisa:savedSubs[i]?.numero_camisa??null,minutos_jogados:savedSubs[i]?.minutos_jogados??null})),
       coachId:savedCoachId,
       goals:savedGoalEvents,
       ownGoals:Number(side==='casa'?(gameObj?.gols_contra_casa??0):(gameObj?.gols_contra_fora??0))||0
@@ -6699,7 +6700,7 @@ function reconcileSideGoals(st,score){
     if(idx>=0)st.goals.splice(idx,1);
     else st.goals.pop();
   }
-  while(st.goals.length<target){st.goals.push({autor_id:'',assistente_id:''})}
+  while(st.goals.length<target){st.goals.push({autor_id:'',assistente_id:'',minuto:''})}
 }
 function refreshGameListIfVisible(){
   if(page==='jogos'&&jogosView==='list'){
@@ -7812,7 +7813,7 @@ async function evaluateAndPrepareAutoSave(item,queue,otherPendingItems=[]){
       }
       starterIdSet.add(matched.id);
       const effectiveShirt=pastedShirt??(matched.numero_camisa!=null?Number(matched.numero_camisa):null);
-      starterObjs[idx]={jogador_id:matched.id,substituido:Boolean(entry.substituido),numero_camisa:effectiveShirt};
+      starterObjs[idx]={jogador_id:matched.id,substituido:Boolean(entry.substituido),numero_camisa:effectiveShirt,minutos_jogados:Number.isInteger(entry.minutos)?entry.minutos:null};
       recordLinkIfNew(entry,matched);
     });
     if(!missingStarters&&starterIdSet.size!==11)reasons.push(`${label}: jogadores repetidos entre os titulares.`);
@@ -7833,7 +7834,7 @@ async function evaluateAndPrepareAutoSave(item,queue,otherPendingItems=[]){
       }
       subIdSet.add(matched.id);
       const effectiveShirt=pastedShirt??(matched.numero_camisa!=null?Number(matched.numero_camisa):null);
-      subObjs[idx]={jogador_id:matched.id,substituido:Boolean(entry.substituido),numero_camisa:effectiveShirt};
+      subObjs[idx]={jogador_id:matched.id,substituido:Boolean(entry.substituido),numero_camisa:effectiveShirt,minutos_jogados:Number.isInteger(entry.minutos)?entry.minutos:null};
       recordLinkIfNew(entry,matched);
     });
     if(missingSubs)reasons.push(`${label}: ${missingSubs} reserva(s) não identificado(s) ou em conflito.`);
@@ -7898,7 +7899,7 @@ async function evaluateAndPrepareAutoSave(item,queue,otherPendingItems=[]){
               assistsByPlayer.set(assistId,(assistsByPlayer.get(assistId)||0)+1);
             }
             goalsByPlayer.set(autorId,(goalsByPlayer.get(autorId)||0)+1);
-            goalEventRows.push({clube_id:clubId,lado:side,autor_id:autorId,assistente_id:assistId,ordem:gi+1});
+            goalEventRows.push({clube_id:clubId,lado:side,autor_id:autorId,assistente_id:assistId,ordem:gi+1,minuto:String(gs.minuto??'').trim()||null});
           }
           for(const [jogador_id,gols] of goalsByPlayer)goalRows.push({clube_id:clubId,jogador_id,lado:side,gols});
           for(const [jogador_id,assistencias] of assistsByPlayer)assistRows.push({clube_id:clubId,jogador_id,lado:side,assistencias});
@@ -7907,8 +7908,8 @@ async function evaluateAndPrepareAutoSave(item,queue,otherPendingItems=[]){
     }
 
     if(!missingStarters&&!missingSubs&&starterIdSet.size===11){
-      starterObjs.forEach((s,idx)=>lineupRows.push({clube_id:clubId,jogador_id:s.jogador_id,lado:side,tipo:'titular',substituido:Boolean(s.substituido),ordem:idx+1,numero_camisa:s.numero_camisa}));
-      subObjs.forEach((s,idx)=>lineupRows.push({clube_id:clubId,jogador_id:s.jogador_id,lado:side,tipo:'reserva',substituido:Boolean(s.substituido),ordem:idx+1,numero_camisa:s.numero_camisa}));
+      starterObjs.forEach((s,idx)=>lineupRows.push({clube_id:clubId,jogador_id:s.jogador_id,lado:side,tipo:'titular',substituido:Boolean(s.substituido),ordem:idx+1,numero_camisa:s.numero_camisa,minutos_jogados:s.minutos_jogados??null}));
+      subObjs.forEach((s,idx)=>lineupRows.push({clube_id:clubId,jogador_id:s.jogador_id,lado:side,tipo:'reserva',substituido:Boolean(s.substituido),ordem:idx+1,numero_camisa:s.numero_camisa,minutos_jogados:s.minutos_jogados??null}));
     }
   }
 
@@ -9410,7 +9411,7 @@ function renderGameForm(){
     const resolveMissingEntry=(entry,playerId,actionLabel='cadastrado e inserido na escalação',shirtOverride=null)=>{
       const pl=get('jogadores',playerId);
       const effectiveShirt=shirtOverride??(entry.tipo!=='tecnico'?parsePasteShirtNumber(entry.camisa):null)??pl?.numero_camisa??null;
-      sideControllers[entry.side]?.assignSlot(entry.tipo,entry.slotIndex,playerId,entry.substituido,effectiveShirt);
+      sideControllers[entry.side]?.assignSlot(entry.tipo,entry.slotIndex,playerId,entry.substituido,effectiveShirt,Number.isInteger(entry.minutos)?entry.minutos:undefined);
       if(findAssignedSlotLabel(entry.side,playerId)){
         saveLineupLink(entry,playerId);
         linkedLineupEntries.push({...entry,playerId});
@@ -9599,7 +9600,7 @@ function renderGameForm(){
       const used=new Set(participatingPlayerIds(side));
       const matched=matchLineupPerson(entry,row.clube_id,used);
       if(matched&&matched.id===row.id){
-        sideControllers[side]?.assignSlot(entry.tipo,entry.slotIndex,row.id,entry.substituido);
+        sideControllers[side]?.assignSlot(entry.tipo,entry.slotIndex,row.id,entry.substituido,null,Number.isInteger(entry.minutos)?entry.minutos:undefined);
         saveLineupLink(entry,row.id);
         unidentifiedLineupEntries=unidentifiedLineupEntries.filter(e=>e.id!==entry.id);
         renderMissingLineupPanel();
@@ -9694,9 +9695,11 @@ function renderGameForm(){
     const starterCombos=[];
     const starterRows=[];
     const starterChecks=[];
+    const starterMinInputs=[];
     const subCombos=[];
     const subRows=[];
     const subChecks=[];
+    const subMinInputs=[];
     let coachCombo=null;
     let coachRowEl=null;
     let goalCombos=[];
@@ -9771,7 +9774,7 @@ function renderGameForm(){
       }
       const headerRow=document.createElement('div');
       headerRow.className='goal-pair-header';
-      headerRow.innerHTML='<span></span><span>Autor do gol</span><span>Assistente (opcional)</span>';
+      headerRow.innerHTML='<span></span><span>Autor do gol</span><span>Assistente (opcional)</span><span>Min.</span>';
       goalsListEl.append(headerRow);
       st.goals.forEach((g,idx)=>{
         const row=document.createElement('div');
@@ -9794,9 +9797,12 @@ function renderGameForm(){
             <span class="lineup-meta-shirt" data-player-shirt>${playerShirtMarkup(ap,getSlotShirtForPlayer(side,g.assistente_id))}</span>
             ${comboBox(assisterKey,assisterItems,g.assistente_id,true,'Assistente (opcional)')}
           </div>
+          <input type="text" class="goal-min-input" data-goal-minute inputmode="numeric" autocomplete="off" placeholder="Min" title="Minuto do gol (ex.: 23 ou 45+2)" value="${esc(g.minuto??'')}">
         `;
         goalsListEl.append(row);
         goalRowsEls.push(row);
+        const minInput=row.querySelector('[data-goal-minute]');
+        minInput.addEventListener('input',()=>{st.goals[idx].minuto=minInput.value.trim()});
         const scorerSlot=row.querySelector('[data-goal-scorer]');
         const assisterSlot=row.querySelector('[data-goal-assister]');
         let assisterComboRef=null;
@@ -9913,6 +9919,7 @@ function renderGameForm(){
           jogador_id:st.subs[i].jogador_id,
           substituido:Boolean(st.subs[i].substituido),
           numero_camisa:st.subs[i].numero_camisa??null,
+          minutos_jogados:st.subs[i].minutos_jogados??null,
           typedText:hasPlayer?'':(subCombos[i]?.input.value||'')
         });
       }
@@ -9925,8 +9932,8 @@ function renderGameForm(){
       });
       for(let i=0;i<MAX_SUBS;i++){
         st.subs[i]=i<kept.length
-          ? {jogador_id:kept[i].jogador_id,substituido:kept[i].substituido,numero_camisa:kept[i].numero_camisa}
-          : {jogador_id:'',substituido:false,numero_camisa:null};
+          ? {jogador_id:kept[i].jogador_id,substituido:kept[i].substituido,numero_camisa:kept[i].numero_camisa,minutos_jogados:kept[i].minutos_jogados}
+          : {jogador_id:'',substituido:false,numero_camisa:null,minutos_jogados:null};
       }
       const clubId=st.clubId;
       for(let i=0;i<subRows.length;i++){
@@ -9937,12 +9944,14 @@ function renderGameForm(){
           else subCombos[i].clear(false);
           subChecks[i].disabled=false;
           subChecks[i].checked=Boolean(entry.substituido);
+          if(subMinInputs[i]){subMinInputs[i].disabled=false;subMinInputs[i].value=entry.minutos_jogados??''}
         }else{
           const typed=i<kept.length?kept[i].typedText:'';
           subCombos[i].clear(false);
           if(typed)subCombos[i].input.value=typed;
           subChecks[i].disabled=true;
           subChecks[i].checked=false;
+          if(subMinInputs[i]){subMinInputs[i].disabled=true;subMinInputs[i].value=''}
         }
         updateRowPlayerMeta(subRows[i],entry.jogador_id,entry.numero_camisa,{clickableShirt:true});
       }
@@ -9956,18 +9965,25 @@ function renderGameForm(){
       const sp=lineup[side].subs[i].jogador_id?get('jogadores',lineup[side].subs[i].jogador_id):null;
       const subChecked=Boolean(sp&&lineup[side].subs[i].substituido);
       lineup[side].subs[i].substituido=subChecked;
-      row.innerHTML=`<span class="lineup-num">${i+1}.</span><span class="lineup-meta-avatar" data-player-avatar>${playerAvatarMarkup(sp)}</span><span class="lineup-meta-shirt" data-player-shirt>${playerShirtMarkup(sp,lineup[side].subs[i].numero_camisa,{clickable:true})}</span>${comboBox(key,items,lineup[side].subs[i].jogador_id,true,`Reserva ${i+1}`)}<label class="sub-check"><input type="checkbox" ${subChecked?'checked':''} ${sp?'':'disabled'}>Substituído</label>`;
+      const subMinVal=sp&&lineup[side].subs[i].minutos_jogados!=null?lineup[side].subs[i].minutos_jogados:'';
+      row.innerHTML=`<span class="lineup-num">${i+1}.</span><span class="lineup-meta-avatar" data-player-avatar>${playerAvatarMarkup(sp)}</span><span class="lineup-meta-shirt" data-player-shirt>${playerShirtMarkup(sp,lineup[side].subs[i].numero_camisa,{clickable:true})}</span>${comboBox(key,items,lineup[side].subs[i].jogador_id,true,`Reserva ${i+1}`)}<input type="number" class="lineup-min-input" min="0" max="180" step="1" placeholder="Min" title="Minutos jogados" value="${esc(subMinVal)}" ${sp?'':'disabled'}><label class="sub-check"><input type="checkbox" ${subChecked?'checked':''} ${sp?'':'disabled'}>Substituído</label>`;
       subsListEl.append(row);
       subRows.push(row);
       row.querySelector('[data-player-shirt]').addEventListener('click',e=>{
         if(e.target.closest('[data-edit-slot-shirt]'))openSlotShirtDialog(side,'reserva',i);
+      });
+      const minInput=row.querySelector('.lineup-min-input');
+      minInput.addEventListener('input',()=>{
+        const n=parseNonNegInt(minInput.value);
+        lineup[side].subs[i].minutos_jogados=n;
       });
       const chk=row.querySelector('input[type="checkbox"]');
       const cb=bindCombo(row,key,()=>playerOptions(lineup[side].clubId,lineupExcludeSet(side,'sub',i)),id=>{
         lineup[side].subs[i].jogador_id=id;
         lineup[side].subs[i].numero_camisa=id?(get('jogadores',id)?.numero_camisa??null):null;
         chk.disabled=!id;
-        if(!id){lineup[side].subs[i].substituido=false;chk.checked=false}
+        minInput.disabled=!id;
+        if(!id){lineup[side].subs[i].substituido=false;lineup[side].subs[i].minutos_jogados=null;chk.checked=false;minInput.value=''}
         updateRowPlayerMeta(row,id,lineup[side].subs[i].numero_camisa,{clickableShirt:true});
         syncLineupValidation();
       },true,{
@@ -9975,7 +9991,7 @@ function renderGameForm(){
         autoSelectOnBlur:true,
         advance:()=>(subCombos[i+1]?.input||coachCombo?.input||goalCombos[0]?.input||ownGoalInput)?.focus(),
         emptyText:()=>!lineup[side].clubId?`Selecione o ${sideLabel.toLowerCase()} primeiro`:data.jogadores.some(p=>p.clube_id===lineup[side].clubId&&p.posicao!=='Técnico')?'Nenhum jogador disponível':'Nenhum jogador cadastrado neste clube',
-        onClear:()=>{lineup[side].subs[i].jogador_id='';lineup[side].subs[i].numero_camisa=null;lineup[side].subs[i].substituido=false;chk.checked=false;chk.disabled=true;updateRowPlayerMeta(row,'',null,{clickableShirt:true});syncLineupValidation()}
+        onClear:()=>{lineup[side].subs[i].jogador_id='';lineup[side].subs[i].numero_camisa=null;lineup[side].subs[i].substituido=false;lineup[side].subs[i].minutos_jogados=null;chk.checked=false;chk.disabled=true;minInput.value='';minInput.disabled=true;updateRowPlayerMeta(row,'',null,{clickableShirt:true});syncLineupValidation()}
       });
       chk.addEventListener('change',()=>{
         lineup[side].subs[i].substituido=chk.checked;
@@ -9985,6 +10001,7 @@ function renderGameForm(){
       });
       subCombos.push(cb);
       subChecks.push(chk);
+      subMinInputs.push(minInput);
     };
     const syncSubRows=(minRows=0,{ignorePending=false}={})=>{
       const target=desiredSubRowCount(minRows,{ignorePending});
@@ -9996,9 +10013,11 @@ function renderGameForm(){
         lineup[side].subs[idx].jogador_id='';
         lineup[side].subs[idx].numero_camisa=null;
         lineup[side].subs[idx].substituido=false;
+        lineup[side].subs[idx].minutos_jogados=null;
         subRows.pop().remove();
         subCombos.pop();
         subChecks.pop();
+        subMinInputs.pop();
       }
       if(subRows.length===0)renderSubsEmptyHint();
       else removeSubsEmptyHint();
@@ -10012,9 +10031,12 @@ function renderGameForm(){
           lineup[side].subs[i].jogador_id='';
           lineup[side].subs[i].numero_camisa=null;
           lineup[side].subs[i].substituido=false;
+          lineup[side].subs[i].minutos_jogados=null;
           if(subChecks[i]){subChecks[i].checked=false;subChecks[i].disabled=true}
-        }else if(subChecks[i]){
-          subChecks[i].disabled=false;
+          if(subMinInputs[i]){subMinInputs[i].value='';subMinInputs[i].disabled=true}
+        }else{
+          if(subChecks[i])subChecks[i].disabled=false;
+          if(subMinInputs[i])subMinInputs[i].disabled=false;
         }
         updateRowPlayerMeta(subRows[i],lineup[side].subs[i].jogador_id,lineup[side].subs[i].numero_camisa,{clickableShirt:true});
       });
@@ -10047,11 +10069,17 @@ function renderGameForm(){
       const key=`${side}_titular_${i+1}`;
       const items=playerOptions(lineup[side].clubId,lineupExcludeSet(side,'starter',i));
       const sp=lineup[side].starters[i].jogador_id?get('jogadores',lineup[side].starters[i].jogador_id):null;
-      row.innerHTML=`<span class="lineup-num">${i+1}.</span><span class="lineup-meta-avatar" data-player-avatar>${playerAvatarMarkup(sp)}</span><span class="lineup-meta-shirt" data-player-shirt>${playerShirtMarkup(sp,lineup[side].starters[i].numero_camisa,{clickable:true})}</span>${comboBox(key,items,lineup[side].starters[i].jogador_id,false,`Titular ${i+1}`)}<label class="sub-check"><input type="checkbox" ${lineup[side].starters[i].substituido?'checked':''}>Substituído</label>`;
+      const stMinVal=lineup[side].starters[i].minutos_jogados!=null?lineup[side].starters[i].minutos_jogados:'';
+      row.innerHTML=`<span class="lineup-num">${i+1}.</span><span class="lineup-meta-avatar" data-player-avatar>${playerAvatarMarkup(sp)}</span><span class="lineup-meta-shirt" data-player-shirt>${playerShirtMarkup(sp,lineup[side].starters[i].numero_camisa,{clickable:true})}</span>${comboBox(key,items,lineup[side].starters[i].jogador_id,false,`Titular ${i+1}`)}<input type="number" class="lineup-min-input" min="0" max="180" step="1" placeholder="Min" title="Minutos jogados" value="${esc(stMinVal)}"><label class="sub-check"><input type="checkbox" ${lineup[side].starters[i].substituido?'checked':''}>Substituído</label>`;
       startersListEl.append(row);
       starterRows.push(row);
       row.querySelector('[data-player-shirt]').addEventListener('click',e=>{
         if(e.target.closest('[data-edit-slot-shirt]'))openSlotShirtDialog(side,'titular',i);
+      });
+      const minInput=row.querySelector('.lineup-min-input');
+      minInput.addEventListener('input',()=>{
+        const n=parseNonNegInt(minInput.value);
+        lineup[side].starters[i].minutos_jogados=n;
       });
       const cb=bindCombo(row,key,()=>playerOptions(lineup[side].clubId,lineupExcludeSet(side,'starter',i)),id=>{
         lineup[side].starters[i].jogador_id=id;
@@ -10072,6 +10100,7 @@ function renderGameForm(){
       });
       starterCombos.push(cb);
       starterChecks.push(chk);
+      starterMinInputs.push(minInput);
     }
 
     // Build proportional substitute rows (up to MAX_SUBS)
@@ -10127,13 +10156,18 @@ function renderGameForm(){
       syncLineupValidation();
     });
 
-    const assignSlot=(tipo,slotIndex,playerId,substituido=false,shirtOverride=null)=>{
+    const assignSlot=(tipo,slotIndex,playerId,substituido=false,shirtOverride=null,minutosOverride=undefined)=>{
       const clubId=lineup[side].clubId;
       const resolvedShirt=playerId?(shirtOverride??get('jogadores',playerId)?.numero_camisa??null):null;
+      const hasMinOverride=minutosOverride!==undefined;
       if(tipo==='titular'&&slotIndex>=0&&slotIndex<11){
         lineup[side].starters[slotIndex].jogador_id=playerId||'';
         lineup[side].starters[slotIndex].numero_camisa=resolvedShirt;
         lineup[side].starters[slotIndex].substituido=Boolean(substituido);
+        if(hasMinOverride){
+          lineup[side].starters[slotIndex].minutos_jogados=Number.isInteger(minutosOverride)?minutosOverride:null;
+          if(starterMinInputs[slotIndex])starterMinInputs[slotIndex].value=lineup[side].starters[slotIndex].minutos_jogados??'';
+        }
         starterChecks[slotIndex].checked=Boolean(substituido);
         if(playerId){
           const opt=playerOptions(clubId,lineupExcludeSet(side,'starter',slotIndex)).find(o=>o.id===playerId);
@@ -10154,23 +10188,33 @@ function renderGameForm(){
             lineup[side].subs[slotIndex].substituido=Boolean(substituido);
             subChecks[slotIndex].disabled=false;
             subChecks[slotIndex].checked=Boolean(substituido);
+            if(hasMinOverride)lineup[side].subs[slotIndex].minutos_jogados=Number.isInteger(minutosOverride)?minutosOverride:null;
+            if(subMinInputs[slotIndex]){
+              subMinInputs[slotIndex].disabled=false;
+              subMinInputs[slotIndex].value=lineup[side].subs[slotIndex].minutos_jogados??'';
+            }
           }else{
             lineup[side].subs[slotIndex].jogador_id='';
             lineup[side].subs[slotIndex].numero_camisa=null;
             lineup[side].subs[slotIndex].substituido=false;
+            lineup[side].subs[slotIndex].minutos_jogados=null;
             subChecks[slotIndex].checked=false;
             subChecks[slotIndex].disabled=true;
+            if(subMinInputs[slotIndex]){subMinInputs[slotIndex].value='';subMinInputs[slotIndex].disabled=true}
             subCombos[slotIndex].clear(false);
           }
         }else if(subCombos[slotIndex]){
           lineup[side].subs[slotIndex].numero_camisa=null;
           lineup[side].subs[slotIndex].substituido=false;
+          lineup[side].subs[slotIndex].minutos_jogados=null;
           subChecks[slotIndex].checked=false;
           subChecks[slotIndex].disabled=true;
+          if(subMinInputs[slotIndex]){subMinInputs[slotIndex].value='';subMinInputs[slotIndex].disabled=true}
           subCombos[slotIndex].clear(false);
         }else{
           lineup[side].subs[slotIndex].numero_camisa=null;
           lineup[side].subs[slotIndex].substituido=false;
+          lineup[side].subs[slotIndex].minutos_jogados=null;
         }
         if(subRows[slotIndex])updateRowPlayerMeta(subRows[slotIndex],lineup[side].subs[slotIndex].jogador_id,lineup[side].subs[slotIndex].numero_camisa,{clickableShirt:true});
       }else if(tipo==='tecnico'){
@@ -10247,6 +10291,9 @@ function renderGameForm(){
             const asid=resolvePastedEventPlayerId(gSpec.assistente,cur.autor_id);
             if(asid&&cur.assistente_id!==asid){cur.assistente_id=asid;changed=true}
           }
+          if(gSpec.minuto&&(overwrite||!cur.minuto)){
+            if(cur.minuto!==gSpec.minuto){cur.minuto=gSpec.minuto;changed=true}
+          }
         });
         if(changed)renderGoalsList();
       };
@@ -10258,9 +10305,9 @@ function renderGameForm(){
         formationInput.value=bucket.formation;
       }
       // Limpa escalação anterior do lado antes de preencher
-      lineup[side].starters.forEach((s,i)=>{s.jogador_id='';s.numero_camisa=null;s.substituido=false;starterCombos[i].clear(false);starterChecks[i].checked=false;updateRowPlayerMeta(starterRows[i],'',null,{clickableShirt:true})});
-      lineup[side].subs.forEach(s=>{s.jogador_id='';s.numero_camisa=null;s.substituido=false});
-      subCombos.forEach((c,i)=>{c.clear(false);subChecks[i].checked=false;subChecks[i].disabled=true;updateRowPlayerMeta(subRows[i],'',null,{clickableShirt:true})});
+      lineup[side].starters.forEach((s,i)=>{s.jogador_id='';s.numero_camisa=null;s.substituido=false;s.minutos_jogados=null;starterCombos[i].clear(false);starterChecks[i].checked=false;if(starterMinInputs[i])starterMinInputs[i].value='';updateRowPlayerMeta(starterRows[i],'',null,{clickableShirt:true})});
+      lineup[side].subs.forEach(s=>{s.jogador_id='';s.numero_camisa=null;s.substituido=false;s.minutos_jogados=null});
+      subCombos.forEach((c,i)=>{c.clear(false);subChecks[i].checked=false;subChecks[i].disabled=true;if(subMinInputs[i]){subMinInputs[i].value='';subMinInputs[i].disabled=true}updateRowPlayerMeta(subRows[i],'',null,{clickableShirt:true})});
       if(bucket.coach){
         lineup[side].coachId='';
         coachCombo.clear(false);
@@ -10276,6 +10323,9 @@ function renderGameForm(){
         const matched=batchMatches[idx];
         lineup[side].starters[idx].substituido=Boolean(entry.substituido);
         starterChecks[idx].checked=Boolean(entry.substituido);
+        const minsVal=Number.isInteger(entry.minutos)?entry.minutos:null;
+        lineup[side].starters[idx].minutos_jogados=minsVal;
+        if(starterMinInputs[idx])starterMinInputs[idx].value=minsVal??'';
         if(matched){
           const pastedShirt=parsePasteShirtNumber(entry.camisa);
           const effectiveShirt=pastedShirt??matched.numero_camisa??null;
@@ -10296,6 +10346,9 @@ function renderGameForm(){
       bucket.subs.forEach((entry,idx)=>{
         totalCount++;
         const matched=batchMatches[bucket.starters.length+idx];
+        const minsVal=Number.isInteger(entry.minutos)?entry.minutos:null;
+        lineup[side].subs[idx].minutos_jogados=minsVal;
+        if(subMinInputs[idx])subMinInputs[idx].value=minsVal??'';
         if(matched){
           const pastedShirt=parsePasteShirtNumber(entry.camisa);
           const effectiveShirt=pastedShirt??matched.numero_camisa??null;
@@ -10304,6 +10357,7 @@ function renderGameForm(){
           lineup[side].subs[idx].substituido=Boolean(entry.substituido);
           subChecks[idx].disabled=false;
           subChecks[idx].checked=Boolean(entry.substituido);
+          if(subMinInputs[idx])subMinInputs[idx].disabled=false;
           const opt=playerOptions(clubId,lineupExcludeSet(side,'sub',idx)).find(o=>o.id===matched.id);
           if(opt)subCombos[idx].choose(opt,false);
           updateRowPlayerMeta(subRows[idx],matched.id,effectiveShirt,{clickableShirt:true});
@@ -10333,7 +10387,7 @@ function renderGameForm(){
       if(hasSideGoals||hasScore){
         pendingPastedGoalSpec[side]=hasSideGoals?{
           ownGoals:bucket.ownGoals||0,
-          goals:(bucket.goals||[]).map(g=>({autor:g.autor,assistente:g.assistente,scoreKey:g.scoreKey||''}))
+          goals:(bucket.goals||[]).map(g=>({autor:g.autor,assistente:g.assistente,minuto:g.minuto||'',scoreKey:g.scoreKey||''}))
         }:null;
         if(hasSideGoals){
           applyPendingPastedGoals(true);
@@ -10372,9 +10426,9 @@ function renderGameForm(){
       linkedLineupEntries=linkedLineupEntries.filter(e=>e.side!==side);
       renderMissingLineupPanel();
       renderShirtChangesPanel();
-      lineup[side].starters.forEach((s,i)=>{s.jogador_id='';s.numero_camisa=null;s.substituido=false;starterCombos[i].clear(false);starterChecks[i].checked=false;updateRowPlayerMeta(starterRows[i],'',null,{clickableShirt:true})});
-      lineup[side].subs.forEach(s=>{s.jogador_id='';s.numero_camisa=null;s.substituido=false});
-      subCombos.forEach((c,i)=>{c.clear(false);subChecks[i].checked=false;subChecks[i].disabled=true;updateRowPlayerMeta(subRows[i],'',null,{clickableShirt:true})});
+      lineup[side].starters.forEach((s,i)=>{s.jogador_id='';s.numero_camisa=null;s.substituido=false;s.minutos_jogados=null;starterCombos[i].clear(false);starterChecks[i].checked=false;if(starterMinInputs[i])starterMinInputs[i].value='';updateRowPlayerMeta(starterRows[i],'',null,{clickableShirt:true})});
+      lineup[side].subs.forEach(s=>{s.jogador_id='';s.numero_camisa=null;s.substituido=false;s.minutos_jogados=null});
+      subCombos.forEach((c,i)=>{c.clear(false);subChecks[i].checked=false;subChecks[i].disabled=true;if(subMinInputs[i]){subMinInputs[i].value='';subMinInputs[i].disabled=true}updateRowPlayerMeta(subRows[i],'',null,{clickableShirt:true})});
       syncSubRows();
       const autoCoachId=defaultCoachForClub(lineup[side].clubId);
       lineup[side].coachId=autoCoachId;
@@ -11158,7 +11212,7 @@ function renderGameForm(){
       lineupPasteEl.focus();
       return;
     }
-    if(!edit&&!isBatchMode&&!activeFutureGameId&&multi.games.length>=1&&(multi.games.length>=2||currentPasteMode==='batch'||multi.hasMatchHeaders)){
+    if(!edit&&!isBatchMode&&multi.games.length>=1&&(multi.games.length>=2||currentPasteMode==='batch'||multi.hasMatchHeaders)){
       const defaultCampId=campCombo.hidden.value||pins.campeonato_id||'';
       const defaultRodada=activeFutureGameId?(pins.rodada||''):(f.elements.namedItem('rodada').value.trim()||pins.rodada||'');
       const notes=[];
@@ -11169,7 +11223,7 @@ function renderGameForm(){
         defaultRodada,
         returnToTab:returnToTab||'realizados',
         extraNote:notes.join(' '),
-        singleMode:multi.games.length===1&&currentPasteMode!=='batch'
+        singleMode:multi.games.length===1&&currentPasteMode!=='batch'&&!activeFutureGameId
       });
       return;
     }
@@ -11589,7 +11643,7 @@ function renderGameForm(){
             assistsByPlayer.set(g.assistente_id,(assistsByPlayer.get(g.assistente_id)||0)+1);
           }
           goalsByPlayer.set(g.autor_id,(goalsByPlayer.get(g.autor_id)||0)+1);
-          goalEventRows.push({clube_id:clubId,lado:side,autor_id:g.autor_id,assistente_id:g.assistente_id||null,ordem:i+1});
+          goalEventRows.push({clube_id:clubId,lado:side,autor_id:g.autor_id,assistente_id:g.assistente_id||null,ordem:i+1,minuto:String(g.minuto??'').trim()||null});
         }
         for(const [jogador_id,gols] of goalsByPlayer){
           goalRows.push({clube_id:clubId,jogador_id,lado:side,gols});
@@ -11604,8 +11658,13 @@ function renderGameForm(){
         const pl=get('jogadores',s.jogador_id);
         return pl?.numero_camisa!=null?Number(pl.numero_camisa):null;
       };
-      st.starters.forEach((s,idx)=>lineupRows.push({clube_id:clubId,jogador_id:s.jogador_id,lado:side,tipo:'titular',substituido:Boolean(s.substituido),ordem:idx+1,numero_camisa:resolveSlotShirt(s)}));
-      st.subs.filter(s=>s.jogador_id).forEach((s,idx)=>lineupRows.push({clube_id:clubId,jogador_id:s.jogador_id,lado:side,tipo:'reserva',substituido:Boolean(s.substituido),ordem:idx+1,numero_camisa:resolveSlotShirt(s)}));
+      const resolveSlotMinutes=s=>{
+        if(s.minutos_jogados==null||s.minutos_jogados==='')return null;
+        const n=Number(s.minutos_jogados);
+        return Number.isInteger(n)&&n>=0?n:null;
+      };
+      st.starters.forEach((s,idx)=>lineupRows.push({clube_id:clubId,jogador_id:s.jogador_id,lado:side,tipo:'titular',substituido:Boolean(s.substituido),ordem:idx+1,numero_camisa:resolveSlotShirt(s),minutos_jogados:resolveSlotMinutes(s)}));
+      st.subs.filter(s=>s.jogador_id).forEach((s,idx)=>lineupRows.push({clube_id:clubId,jogador_id:s.jogador_id,lado:side,tipo:'reserva',substituido:Boolean(s.substituido),ordem:idx+1,numero_camisa:resolveSlotShirt(s),minutos_jogados:resolveSlotMinutes(s)}));
     }
 
     // Se um preenchimento automático foi trocado no campo, o vínculo passa a apontar para o novo jogador.
@@ -12407,18 +12466,22 @@ function roundPositionCharts(clubId,games){
   }
 }
 function clubScorersTable(clubId,games){
-  const gameIds=new Set(games.map(j=>j.id)),goals=new Map(),assists=new Map();
+  const gameIds=new Set(games.map(j=>j.id)),goals=new Map(),assists=new Map(),minutes=new Map();
   for(const g of data.jogo_gols)if(g.clube_id===clubId&&gameIds.has(g.jogo_id))goals.set(g.jogador_id,(goals.get(g.jogador_id)||0)+Number(g.gols));
   for(const a of data.jogo_assistencias||[])if(a.clube_id===clubId&&gameIds.has(a.jogo_id))assists.set(a.jogador_id,(assists.get(a.jogador_id)||0)+Number(a.assistencias));
   const played=new Map();
-  for(const r of data.jogo_jogadores)if(r.clube_id===clubId&&gameIds.has(r.jogo_id)){if(!played.has(r.jogador_id))played.set(r.jogador_id,new Set());played.get(r.jogador_id).add(r.jogo_id)}
+  for(const r of data.jogo_jogadores)if(r.clube_id===clubId&&gameIds.has(r.jogo_id)){
+    if(!played.has(r.jogador_id))played.set(r.jogador_id,new Set());
+    played.get(r.jogador_id).add(r.jogo_id);
+    if(r.minutos_jogados!=null&&Number.isFinite(Number(r.minutos_jogados)))minutes.set(r.jogador_id,(minutes.get(r.jogador_id)||0)+Number(r.minutos_jogados));
+  }
   // Elenco atual + quem atuou, marcou ou deu assistência pelo clube no filtro.
   const ids=new Set([...data.jogadores.filter(p=>p.clube_id===clubId).map(p=>p.id),...data.jogo_jogadores.filter(r=>r.clube_id===clubId&&gameIds.has(r.jogo_id)).map(r=>r.jogador_id),...goals.keys(),...assists.keys()]);
   const rows=[...ids].map(id=>get('jogadores',id)).filter(p=>p&&p.posicao!=='Técnico').map(p=>{
-    const gols=goals.get(p.id)||0,assistencias=assists.get(p.id)||0,jogos=played.get(p.id)?.size||0;
-    return {values:{camisa:p.numero_camisa,nome:p.nome_popular,posicao:p.posicao,jogos,gols,assistencias},cells:[p.numero_camisa??'—',`<span class="player-cell">${img(p)||`<span class="player-blank" data-lazy-player-cell="${esc(p.id)}" aria-hidden="true"></span>`}${esc(p.nome_popular)}</span>`,esc(p.posicao||'—'),fmt(jogos),fmt(gols),fmt(assistencias)]};
+    const gols=goals.get(p.id)||0,assistencias=assists.get(p.id)||0,jogos=played.get(p.id)?.size||0,min=minutes.get(p.id)||0;
+    return {values:{camisa:p.numero_camisa,nome:p.nome_popular,posicao:p.posicao,jogos,minutos:min,gols,assistencias},cells:[p.numero_camisa??'—',`<span class="player-cell">${img(p)||`<span class="player-blank" data-lazy-player-cell="${esc(p.id)}" aria-hidden="true"></span>`}${esc(p.nome_popular)}</span>`,esc(p.posicao||'—'),fmt(jogos),min?fmt(min):'—',fmt(gols),fmt(assistencias)]};
   });
-  const columns=[['camisa','Camisa','number'],['nome','Jogador','string'],['posicao','Posição','string'],['jogos','Jogos','number'],['gols','Gols','number'],['assistencias','Assistências','number']].map(([key,label,type])=>({key,label,type,defaultDir:key==='gols'||key==='jogos'||key==='assistencias'?'desc':'asc',className:key==='nome'||key==='posicao'?'col-left':''}));
+  const columns=[['camisa','Camisa','number'],['nome','Jogador','string'],['posicao','Posição','string'],['jogos','Jogos','number'],['minutos','Minutos','number'],['gols','Gols','number'],['assistencias','Assistências','number']].map(([key,label,type])=>({key,label,type,defaultDir:key==='gols'||key==='jogos'||key==='minutos'||key==='assistencias'?'desc':'asc',className:key==='nome'||key==='posicao'?'col-left':''}));
   sectionHeading('Jogadores, gols e assistências');
   const renderScorers=()=>{
     const prev=content.querySelector('#club-scorers');
@@ -12583,26 +12646,35 @@ function openCampPlayerGamesDialog(entry,mode,campObj,seasonLabel){
   const titleSuffix=mode==='artilharia'?'Jogos com gol':mode==='assistencias'?'Jogos com assistência':'Jogos com participação em gol';
   const matchRows=entry.matches.slice().sort((a,b)=>b.game.data.localeCompare(a.game.data)||b.game.id.localeCompare(a.game.id));
   const summaryParts=[`${fmt(entry.jogos)} ${entry.jogos===1?'jogo':'jogos'}`];
+  if(entry.minutos>0)summaryParts.push(`${fmt(entry.minutos)} min`);
   if(mode==='artilharia'||mode==='participacoes')summaryParts.push(`${fmt(entry.gols)} ${entry.gols===1?'gol':'gols'}`);
   if(mode==='assistencias'||mode==='participacoes')summaryParts.push(`${fmt(entry.assistencias)} ${entry.assistencias===1?'assistência':'assistências'}`);
   if(mode==='participacoes')summaryParts.push(`${fmt(entry.participacoes)} ${entry.participacoes===1?'participação':'participações'}`);
   const campTh=showCampCol?'<th class="col-left">Campeonato</th>':'';
   const headerCols=mode==='artilharia'
-    ? `<th>Data</th>${campTh}<th>Rodada</th><th class="col-left">Partida</th><th class="col-left">Clube</th><th>Gols</th>`
+    ? `<th>Data</th>${campTh}<th>Rodada</th><th class="col-left">Partida</th><th class="col-left">Clube</th><th>Min.</th><th>Gols</th><th>Min. gols</th>`
     : mode==='assistencias'
-      ? `<th>Data</th>${campTh}<th>Rodada</th><th class="col-left">Partida</th><th class="col-left">Clube</th><th>Assistências</th>`
-      : `<th>Data</th>${campTh}<th>Rodada</th><th class="col-left">Partida</th><th class="col-left">Clube</th><th>Gols</th><th>Assistências</th><th>Total</th>`;
+      ? `<th>Data</th>${campTh}<th>Rodada</th><th class="col-left">Partida</th><th class="col-left">Clube</th><th>Min.</th><th>Assistências</th>`
+      : `<th>Data</th>${campTh}<th>Rodada</th><th class="col-left">Partida</th><th class="col-left">Clube</th><th>Min.</th><th>Gols</th><th>Min. gols</th><th>Assistências</th><th>Total</th>`;
   const bodyHtml=matchRows.map(m=>{
     const g=m.game;
     const matchText=`${esc(gameClubName(g,'casa'))} <strong>${fmt(g.gols_casa)} x ${fmt(g.gols_fora)}</strong> ${esc(gameClubName(g,'fora'))}`;
     const clubObj=get('clubes',m.clube_id);
     const clubCell=`<span class="leader-club-item">${img(clubObj)}${esc(clubObj?.nome||'—')}</span>`;
     const campTd=showCampCol?`<td class="col-left">${esc(name('campeonatos',g.campeonato_id))}</td>`:'';
+    const minPlayedRow=(data.jogo_jogadores||[]).find(r=>r.jogo_id===g.id&&r.jogador_id===p.id);
+    const minCell=minPlayedRow?.minutos_jogados!=null?`${fmt(minPlayedRow.minutos_jogados)}'`:'—';
+    const goalMins=(data.jogo_gol_eventos||[])
+      .filter(ev=>ev.jogo_id===g.id&&ev.autor_id===p.id&&ev.minuto)
+      .sort((a,b)=>(a.ordem||0)-(b.ordem||0))
+      .map(ev=>`${esc(ev.minuto)}'`)
+      .join(', ');
+    const goalMinsCell=goalMins||'—';
     const statCellsHtml=mode==='artilharia'
-      ? `<td><strong>${fmt(m.gols)}</strong></td>`
+      ? `<td>${minCell}</td><td><strong>${fmt(m.gols)}</strong></td><td>${goalMinsCell}</td>`
       : mode==='assistencias'
-        ? `<td><strong>${fmt(m.assistencias)}</strong></td>`
-        : `<td>${fmt(m.gols)}</td><td>${fmt(m.assistencias)}</td><td><strong>${fmt(m.gols+m.assistencias)}</strong></td>`;
+        ? `<td>${minCell}</td><td><strong>${fmt(m.assistencias)}</strong></td>`
+        : `<td>${minCell}</td><td>${fmt(m.gols)}</td><td>${goalMinsCell}</td><td>${fmt(m.assistencias)}</td><td><strong>${fmt(m.gols+m.assistencias)}</strong></td>`;
     return `<tr><td>${esc(date(g.data))}</td>${campTd}<td>${esc(g.rodada)}</td><td class="col-left">${matchText}</td><td class="col-left">${clubCell}</td>${statCellsHtml}</tr>`;
   }).join('');
   dialog.innerHTML=`
@@ -13004,6 +13076,7 @@ function renderCampLeaderTab(campObj,mode){
       rec={
         id:pid,
         games:new Set(),
+        minutos:0,
         gols:0,
         assistencias:0,
         goalClubs:new Set(),
@@ -13031,7 +13104,10 @@ function renderCampLeaderTab(campObj,mode){
     if(!gameIds.has(r.jogo_id))continue;
     if(clubFilter&&r.clube_id!==clubFilter)continue;
     const rec=ensurePlayer(r.jogador_id);
-    if(rec)rec.games.add(r.jogo_id);
+    if(rec){
+      rec.games.add(r.jogo_id);
+      if(r.minutos_jogados!=null&&Number.isFinite(Number(r.minutos_jogados)))rec.minutos+=Number(r.minutos_jogados);
+    }
   }
   for(const g of data.jogo_gols||[]){
     if(!gameIds.has(g.jogo_id))continue;
@@ -13074,6 +13150,7 @@ function renderCampLeaderTab(campObj,mode){
     allEntries.push({
       player:p,
       jogos,
+      minutos:rec.minutos||0,
       gols:rec.gols,
       assistencias:rec.assistencias,
       participacoes,
@@ -13112,20 +13189,21 @@ function renderCampLeaderTab(campObj,mode){
         :'Jogadores com 1 ou mais participações em gols (Gols + Assistências). Clique em um jogador para ver os jogos.';
 
     const headCols=mode==='artilharia'
-      ? '<th>Ranking</th><th>Foto</th><th class="col-left">Jogador</th><th class="col-left">Posição</th><th class="col-left">Clube</th><th>Jogos</th><th>Gols</th><th>Média</th>'
+      ? '<th>Ranking</th><th>Foto</th><th class="col-left">Jogador</th><th class="col-left">Posição</th><th class="col-left">Clube</th><th>Jogos</th><th>Minutos</th><th>Gols</th><th>Média</th>'
       : mode==='assistencias'
-        ? '<th>Ranking</th><th>Foto</th><th class="col-left">Jogador</th><th class="col-left">Posição</th><th class="col-left">Clube</th><th>Jogos</th><th>Assistências</th><th>Média</th>'
-        : '<th>Ranking</th><th>Foto</th><th class="col-left">Jogador</th><th class="col-left">Posição</th><th class="col-left">Clube</th><th>Jogos</th><th>Gols</th><th>Assistências</th><th>Participações</th><th>Média</th>';
+        ? '<th>Ranking</th><th>Foto</th><th class="col-left">Jogador</th><th class="col-left">Posição</th><th class="col-left">Clube</th><th>Jogos</th><th>Minutos</th><th>Assistências</th><th>Média</th>'
+        : '<th>Ranking</th><th>Foto</th><th class="col-left">Jogador</th><th class="col-left">Posição</th><th class="col-left">Clube</th><th>Jogos</th><th>Minutos</th><th>Gols</th><th>Assistências</th><th>Participações</th><th>Média</th>';
 
     const rowsHtml=visible.map((e,idx)=>{
       const p=e.player;
       const photoHtml=img(p)?`<span class="leader-photo">${img(p)}</span>`:`<span class="player-blank leader-photo-blank" data-lazy-player-cell="${esc(p.id)}" aria-hidden="true"></span>`;
       const clubsHtml=formatPlayerClubsCell(p,e.clubs);
+      const minCell=e.minutos?fmt(e.minutos):'—';
       const statCellsHtml=mode==='artilharia'
-        ? `<td>${fmt(e.jogos)}</td><td><strong>${fmt(e.gols)}</strong></td><td>${e.jogos?fmt(e.avg,2):'—'}</td>`
+        ? `<td>${fmt(e.jogos)}</td><td>${minCell}</td><td><strong>${fmt(e.gols)}</strong></td><td>${e.jogos?fmt(e.avg,2):'—'}</td>`
         : mode==='assistencias'
-          ? `<td>${fmt(e.jogos)}</td><td><strong>${fmt(e.assistencias)}</strong></td><td>${e.jogos?fmt(e.avg,2):'—'}</td>`
-          : `<td>${fmt(e.jogos)}</td><td>${fmt(e.gols)}</td><td>${fmt(e.assistencias)}</td><td><strong>${fmt(e.participacoes)}</strong></td><td>${e.jogos?fmt(e.avg,2):'—'}</td>`;
+          ? `<td>${fmt(e.jogos)}</td><td>${minCell}</td><td><strong>${fmt(e.assistencias)}</strong></td><td>${e.jogos?fmt(e.avg,2):'—'}</td>`
+          : `<td>${fmt(e.jogos)}</td><td>${minCell}</td><td>${fmt(e.gols)}</td><td>${fmt(e.assistencias)}</td><td><strong>${fmt(e.participacoes)}</strong></td><td>${e.jogos?fmt(e.avg,2):'—'}</td>`;
       return `<tr class="leader-row" tabindex="0" role="button" data-leader-idx="${idx}" title="Clique para ver os jogos">
         <td><strong>${idx+1}º</strong></td>
         <td class="leader-photo-cell">${photoHtml}</td>
@@ -13575,7 +13653,10 @@ function jogadoresPage(){
         if(!gameIds.has(r.jogo_id))continue;
         if(!matchesClub(r.clube_id))continue;
         const rec=ensurePlayer(r.jogador_id);
-        if(rec)rec.games.add(r.jogo_id);
+        if(rec){
+          rec.games.add(r.jogo_id);
+          if(r.minutos_jogados!=null&&Number.isFinite(Number(r.minutos_jogados)))rec.minutos=(rec.minutos||0)+Number(r.minutos_jogados);
+        }
       }
       for(const g of data.jogo_gols||[]){
         if(!gameIds.has(g.jogo_id))continue;
@@ -13614,7 +13695,7 @@ function jogadoresPage(){
         const avg=jogos?metricVal/jogos:0;
         const relevantClubs=mode==='artilharia'?rec.goalClubs:mode==='assistencias'?rec.assistClubs:rec.allClubs;
         const matches=[...rec.matchMap.values()].filter(m=>mode==='artilharia'?m.gols>0:mode==='assistencias'?m.assistencias>0:(m.gols+m.assistencias)>0);
-        list.push({player:p,jogos,gols:rec.gols,assistencias:rec.assistencias,participacoes,metricVal,avg,clubs:relevantClubs,matches});
+        list.push({player:p,jogos,minutos:rec.minutos||0,gols:rec.gols,assistencias:rec.assistencias,participacoes,metricVal,avg,clubs:relevantClubs,matches});
       }
       list.sort((a,b)=>{
         if(b.metricVal!==a.metricVal)return b.metricVal-a.metricVal;
@@ -13649,19 +13730,20 @@ function jogadoresPage(){
           ?'Jogadores com 1 ou mais assistências. Clique em um jogador para ver os jogos em que deu assistência.'
           :'Jogadores com 1 ou mais participações em gols (Gols + Assistências). Clique em um jogador para ver os jogos.';
       const headCols=mode==='artilharia'
-        ? '<th>Ranking</th><th>Foto</th><th class="col-left">Jogador</th><th class="col-left">Posição</th><th class="col-left">Clube</th><th>Jogos</th><th>Gols</th><th>Média</th>'
+        ? '<th>Ranking</th><th>Foto</th><th class="col-left">Jogador</th><th class="col-left">Posição</th><th class="col-left">Clube</th><th>Jogos</th><th>Minutos</th><th>Gols</th><th>Média</th>'
         : mode==='assistencias'
-          ? '<th>Ranking</th><th>Foto</th><th class="col-left">Jogador</th><th class="col-left">Posição</th><th class="col-left">Clube</th><th>Jogos</th><th>Assistências</th><th>Média</th>'
-          : '<th>Ranking</th><th>Foto</th><th class="col-left">Jogador</th><th class="col-left">Posição</th><th class="col-left">Clube</th><th>Jogos</th><th>Gols</th><th>Assistências</th><th>Participações</th><th>Média</th>';
+          ? '<th>Ranking</th><th>Foto</th><th class="col-left">Jogador</th><th class="col-left">Posição</th><th class="col-left">Clube</th><th>Jogos</th><th>Minutos</th><th>Assistências</th><th>Média</th>'
+          : '<th>Ranking</th><th>Foto</th><th class="col-left">Jogador</th><th class="col-left">Posição</th><th class="col-left">Clube</th><th>Jogos</th><th>Minutos</th><th>Gols</th><th>Assistências</th><th>Participações</th><th>Média</th>';
       const rowsHtml=visible.map((e,idx)=>{
         const p=e.player;
         const photoHtml=img(p)?`<span class="leader-photo">${img(p)}</span>`:`<span class="player-blank leader-photo-blank" data-lazy-player-cell="${esc(p.id)}" aria-hidden="true"></span>`;
         const clubsHtml=formatPlayerClubsCell(p,e.clubs);
+        const minCell=e.minutos?fmt(e.minutos):'—';
         const statCellsHtml=mode==='artilharia'
-          ? `<td>${fmt(e.jogos)}</td><td><strong>${fmt(e.gols)}</strong></td><td>${e.jogos?fmt(e.avg,2):'—'}</td>`
+          ? `<td>${fmt(e.jogos)}</td><td>${minCell}</td><td><strong>${fmt(e.gols)}</strong></td><td>${e.jogos?fmt(e.avg,2):'—'}</td>`
           : mode==='assistencias'
-            ? `<td>${fmt(e.jogos)}</td><td><strong>${fmt(e.assistencias)}</strong></td><td>${e.jogos?fmt(e.avg,2):'—'}</td>`
-            : `<td>${fmt(e.jogos)}</td><td>${fmt(e.gols)}</td><td>${fmt(e.assistencias)}</td><td><strong>${fmt(e.participacoes)}</strong></td><td>${e.jogos?fmt(e.avg,2):'—'}</td>`;
+            ? `<td>${fmt(e.jogos)}</td><td>${minCell}</td><td><strong>${fmt(e.assistencias)}</strong></td><td>${e.jogos?fmt(e.avg,2):'—'}</td>`
+            : `<td>${fmt(e.jogos)}</td><td>${minCell}</td><td>${fmt(e.gols)}</td><td>${fmt(e.assistencias)}</td><td><strong>${fmt(e.participacoes)}</strong></td><td>${e.jogos?fmt(e.avg,2):'—'}</td>`;
         return `<tr class="leader-row" tabindex="0" role="button" data-jg-idx="${idx}" title="Clique para ver os jogos">
           <td><strong>${idx+1}º</strong></td>
           <td class="leader-photo-cell">${photoHtml}</td>
