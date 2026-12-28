@@ -2,7 +2,7 @@ import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2
 const db=createClient('https://lxggztyjninjgqftybsm.supabase.co','sb_publishable_GRAtXExUZ1pT16zp6f9n6Q_4hWuteww');
 const $=s=>document.querySelector(s), content=$('#content'), fmt=(n,d=0)=>Number(n).toLocaleString('pt-BR',{minimumFractionDigits:d,maximumFractionDigits:d}), pct=n=>fmt(n,2)+'%', esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const coreTables=['campeonatos','clubes','estadios','jogos'];
-const extendedTables=['jogadores','jogo_jogadores','jogo_gols','jogo_assistencias','jogo_gol_eventos','estadio_clubes','jogador_vinculos'];
+const extendedTables=['jogadores','jogo_jogadores','jogo_gols','jogo_assistencias','jogo_gol_eventos','estadio_clubes','jogador_vinculos','arbitros'];
 const futureTables=['campeonato_fases','jogos_futuros'];
 const tables=[...coreTables,...extendedTables,...futureTables];
 const CAMP_FORMATS=[{value:'mata_mata',label:'Mata-mata'},{value:'pontos_corridos',label:'Pontos corridos'},{value:'misto',label:'Misto'}];
@@ -1292,7 +1292,7 @@ function bindQuickPlayerPaste(form,{multi=false,isPosPinned=()=>false,getPinnedP
   pasteInput.addEventListener('keydown',onKey);
   return {loadCurrentQueueItem,syncProgress,cancelAutoPhoto};
 }
-let data=Object.fromEntries(tables.map(t=>[t,[]])), page='home', reg='campeonatos', audience='clubes', perf='geral', jogosTab='realizados', jogosAutoRound=true, edit=null, image=null, user=null, dangerFilter={camp:'',season:''}, filter={camp:'',year:'',club:'',round:'',metric:'media',lineup:'with',attendance:'all'}, futureFilter={camp:'',season:'',round:'',club:''}, postponedFilter={camp:'',season:'',club:''}, futurePage=1, postponedPage=1, futureStaging=null, pendingFuturePrefill=null, lineupBatchQueue=null, lineupBatchSeq=0, initialLineupPasteMode='single', busy=false, schemaPending=false, futureSchemaPending=false, assistSchemaPending=false, jogosView='list';
+let data=Object.fromEntries(tables.map(t=>[t,[]])), page='home', reg='campeonatos', audience='clubes', perf='geral', jogosTab='realizados', jogosAutoRound=true, edit=null, image=null, user=null, dangerFilter={camp:'',season:''}, filter={camp:'',year:'',club:'',round:'',metric:'media',lineup:'with',attendance:'all'}, futureFilter={camp:'',season:'',round:'',club:''}, postponedFilter={camp:'',season:'',club:''}, futurePage=1, postponedPage=1, futureStaging=null, pendingFuturePrefill=null, lineupBatchQueue=null, lineupBatchSeq=0, initialLineupPasteMode='single', busy=false, schemaPending=false, futureSchemaPending=false, assistSchemaPending=false, refereeSchemaPending=false, jogosView='list';
 let pendingBgSaves=0, optimisticSeq=0, bgSaveErrors=[], activePlayersView=null, pendingFormRestore=null, pendingGameRestore=null;
 let lastInsertedGame=null, returnToGameFormAfterEdit=false, editingBatchItemIndex=null;
 const inFlightGameSaves=new Map(), resolvedGameIds=new Map(), failedGameSaveErrIds=new Map();
@@ -1466,7 +1466,7 @@ let gamePage=1, clubPage=1, playerPage=1, roundCamp='', clubStatsId='', playerCl
 let clubList={camp:'',season:'current',country:''}, clubView={camp:'',season:'current'}, clubCardPage=1, scorerSort={key:'gols',dir:'desc'};
 let campViewId='', campTab='classificacao', campCardPage=1, campListFilter={country:''}, campStandingsState={season:'',round:'',autoRound:true,gamesScope:'round',futuresScope:'round'}, campLeaderFilter={season:'',club:'',pos:'',query:''};
 let jogadoresTab='artilharia', jogadoresFilter={periodMode:'season',season:'current',year:'current',camp:'',playCountry:'',club:'',nationality:'',pos:'',query:''}, duplasMode='combined';
-const names={danger:['Danger','Exclusões em massa que não podem ser desfeitas.'],home:['Visão geral','Acompanhe os indicadores da sua base de futebol.'],cadastros:['Cadastros','Gerencie campeonatos, clubes, estádios e jogadores.'],jogos:['Jogos','Consulte indicadores e registre partidas com escalações e gols.'],clubes:['Clubes','Escolha um clube para ver os resultados, a tabela, o elenco e o público.'],campeonato:['Campeonato','Escolha um campeonato para ver a classificação, artilharia, assistências e participações em gols.'],jogadores:['Jogadores','Rankings de artilharia, assistências, participação em gols e duplas de ataque.'],analise:['Análise de público','Compare clubes, campeonatos e rodadas.'],desempenho:['Desempenho','Classificação e indicadores de cada clube.']};
+const names={danger:['Danger','Exclusões em massa que não podem ser desfeitas.'],home:['Visão geral','Acompanhe os indicadores da sua base de futebol.'],cadastros:['Cadastros','Gerencie campeonatos, clubes, estádios, jogadores e árbitros.'],jogos:['Jogos','Consulte indicadores e registre partidas com escalações e gols.'],clubes:['Clubes','Escolha um clube para ver os resultados, a tabela, o elenco e o público.'],campeonato:['Campeonato','Escolha um campeonato para ver a classificação, artilharia, assistências e participações em gols.'],jogadores:['Jogadores','Rankings de artilharia, assistências, participação em gols e duplas de ataque.'],analise:['Análise de público','Compare clubes, campeonatos e rodadas.'],desempenho:['Desempenho','Classificação e indicadores de cada clube.']};
 const tableIndexCache=new Map();
 function get(t,id){
   if(!id)return undefined;
@@ -2092,6 +2092,7 @@ function schemaNoticeMessage(){
   if(schemaPending)msgs.push('Execute o arquivo migration_jogadores_escalacoes.sql no SQL Editor do Supabase para habilitar jogadores, escalações e posições.');
   if(futureSchemaPending)msgs.push('Execute o arquivo migration_jogos_futuros_fases.sql no SQL Editor do Supabase para habilitar formatos/fases de campeonatos, jogos futuros e jogos adiados.');
   if(assistSchemaPending)msgs.push('Execute o arquivo migration_assistencias.sql no SQL Editor do Supabase para habilitar o registro de assistências.');
+  if(refereeSchemaPending)msgs.push('Execute o arquivo migration_arbitros.sql no SQL Editor do Supabase para habilitar o cadastro de árbitros.');
   return msgs.join('\n');
 }
 const LAZY_IMAGE_TABLES=new Set(['jogadores','estadios']);
@@ -2347,6 +2348,7 @@ async function fetchTableFast(t){
     const {data:r,error,count}=await db.from(t).select(sel,{count:'exact'}).order('id').range(0,pageSize-1);
     if(error){
       if((t==='jogo_assistencias'||t==='jogo_gol_eventos')&&isMissingTableError(error)){assistSchemaPending=true;return []}
+      if(t==='arbitros'&&isMissingTableError(error)){refereeSchemaPending=true;return []}
       if(extendedTables.includes(t)&&isMissingTableError(error)){schemaPending=true;return []}
       if(futureTables.includes(t)&&isMissingTableError(error)){futureSchemaPending=true;return []}
       if(sel!=='*'&&isMissingColumnError(error)){sel='*';continue}
@@ -2414,6 +2416,7 @@ async function load(){
   schemaPending=false;
   futureSchemaPending=false;
   assistSchemaPending=false;
+  refereeSchemaPending=false;
   const result=await Promise.all(tables.map(async t=>[t,await fetchTableFast(t)]));
   const pendingPlayers=(data.jogadores||[]).filter(p=>p._pending);
   const pendingGames=(data.jogos||[]).filter(g=>g._pending);
@@ -2500,7 +2503,7 @@ async function start(){
 }
 start();
 const validTabs={
-  cadastros:['campeonatos','clubes','estadios','jogadores'],
+  cadastros:['campeonatos','clubes','estadios','jogadores','arbitros'],
   jogos:['realizados','futuros','adiados'],
   analise:['clubes','campeonatos','rodadas'],
   desempenho:['geral','mandante','visitante'],
@@ -3278,6 +3281,63 @@ function matchStadiumByPastedName(stadiumName,stadiumList,extraAliases=null){
   }
   return null;
 }
+function findRefereeByName(rawName){
+  const key=normalizeExactPopularName(rawName);
+  if(!key)return null;
+  const exact=(data.arbitros||[]).find(r=>normalizeExactPopularName(r.nome)===key);
+  if(exact)return exact;
+  const normKey=normalizePlayerKey(rawName);
+  if(!normKey)return null;
+  const loose=(data.arbitros||[]).filter(r=>normalizePlayerKey(r.nome)===normKey);
+  return loose.length===1?loose[0]:null;
+}
+function inferRefereeCountryFromCamp(campId){
+  const camp=get('campeonatos',campId);
+  const pais=String(camp?.pais||'').trim();
+  if(!pais)return null;
+  const norm=normalizeText(pais);
+  if(REGION_COUNTRIES[norm]||WORLD_REGIONS.has(norm))return null;
+  return pais;
+}
+const inFlightRefereeCreates=new Map();
+async function ensureRefereeExists(rawName,paisHint=''){
+  const trimmed=String(rawName??'').trim().replace(/\s+/g,' ');
+  if(!trimmed||refereeSchemaPending)return {row:null,created:false};
+  const existing=findRefereeByName(trimmed);
+  if(existing)return {row:existing,created:false};
+  const key=normalizeExactPopularName(trimmed);
+  if(inFlightRefereeCreates.has(key))return inFlightRefereeCreates.get(key);
+  const promise=(async()=>{
+    try{
+      const payload={nome:trimmed,pais:String(paisHint||'').trim()||null};
+      const {data:row,error}=await db.from('arbitros').insert(payload).select('*').single();
+      if(!error&&row?.id){
+        data.arbitros=[...(data.arbitros||[]).filter(r=>r.id!==row.id),row];
+        scheduleCachePersist(['arbitros']);
+        return {row,created:true};
+      }
+      if(error&&isMissingTableError(error)){
+        refereeSchemaPending=true;
+        return {row:null,created:false,schemaPending:true};
+      }
+      if(error&&error.code==='23505'){
+        const {data:allRefs}=await db.from('arbitros').select('*');
+        if(Array.isArray(allRefs)){
+          data.arbitros=allRefs;
+          scheduleCachePersist(['arbitros']);
+          const hit=findRefereeByName(trimmed);
+          if(hit)return {row:hit,created:false};
+        }
+      }
+      if(error)throw error;
+      return {row:null,created:false};
+    }finally{
+      inFlightRefereeCreates.delete(key);
+    }
+  })();
+  inFlightRefereeCreates.set(key,promise);
+  return promise;
+}
 function parsePasteAttendance(raw){
   const s=String(raw??'').trim();
   if(!s||isEmptyPasteToken(s))return null;
@@ -3518,6 +3578,7 @@ function parseTabularGamesPaste(raw){
     const golsCasa=parseNonNegInt(getCol('golsMandante'))??0;
     const golsFora=parseNonNegInt(getCol('golsVisitante'))??0;
     const estadioRaw=getCol('estadio').trim();
+    const arbitroRaw=getCol('arbitro').trim();
     const publico=parsePasteAttendance(getCol('publico'));
     const equipeRaw=getCol('equipe').trim();
     const tipo=parseLineupRoleToken(getCol('condicao'));
@@ -3544,6 +3605,7 @@ function parseTabularGamesPaste(raw){
         golsCasa,
         golsFora,
         estadioRaw,
+        arbitroRaw,
         publico,
         rows:[]
       };
@@ -3553,6 +3615,7 @@ function parseTabularGamesPaste(raw){
     const g=groups.get(groupKey);
     if(g.publico===null&&publico!==null)g.publico=publico;
     if(!g.estadioRaw&&estadioRaw)g.estadioRaw=estadioRaw;
+    if(!g.arbitroRaw&&arbitroRaw)g.arbitroRaw=arbitroRaw;
     g.rows.push({equipeRaw,tipo,camisa,nome,externalId,minutos,gols,minutosGols,assistencias,minutosAssistencias,amarelo,vermelho,line});
   }
   if(!groupOrder.length)return null;
@@ -3736,6 +3799,7 @@ function parseTabularGamesPaste(raw){
       casaRaw:g.casaRaw,
       foraRaw:g.foraRaw,
       estadioRaw:g.estadioRaw||'',
+      arbitroRaw:g.arbitroRaw||'',
       publico:g.publico??null,
       rodadaRaw:g.rodadaRaw||'',
       parsed:{
@@ -4764,13 +4828,17 @@ async function save(t,payload,extra=null){
     if(insertedStadiumId){try{await db.from('estadios').delete().eq('id',insertedStadiumId)}catch{}}
     if(insertedCampId){try{await db.from('campeonatos').delete().eq('id',insertedCampId)}catch{}}
     if(submitBtn?.isConnected){submitBtn.disabled=false;submitBtn.textContent=prevBtnText}
-    const migrationHint=t==='campeonatos'&&(isMissingTableError(e)||isMissingColumnError(e))
+    const migrationHint=t==='arbitros'&&isMissingTableError(e)
+      ?'Execute o arquivo migration_arbitros.sql no SQL Editor do Supabase antes de salvar árbitros.'
+      :t==='campeonatos'&&(isMissingTableError(e)||isMissingColumnError(e))
       ?'Execute o arquivo migration_campeonato_temporada_escalacoes.sql no SQL Editor do Supabase antes de salvar as novas configurações do campeonato.'
       :isMissingTableError(e)
         ?'Execute migration_jogadores_escalacoes.sql no SQL Editor do Supabase antes de salvar.'
-        :e.code==='23505'&&t==='jogadores'
-          ?'Esse jogador já está cadastrado neste clube.'
-          :e.message;
+        :e.code==='23505'&&t==='arbitros'
+          ?'Esse árbitro já está cadastrado.'
+          :e.code==='23505'&&t==='jogadores'
+            ?'Esse jogador já está cadastrado neste clube.'
+            :e.message;
     notify(migrationHint,true);
   }finally{busy=false}
   if(capacityChangedId&&outdatedGames(get('estadios',capacityChangedId)).length)await syncStadiumCapacity(capacityChangedId);
@@ -4875,6 +4943,7 @@ function describeRecordForDelete(t,item){
   if(t==='clubes')return {title:'Excluir clube',label:item.nome||'Clube',detail:item.pais||''};
   if(t==='estadios')return {title:'Excluir estádio',label:item.nome||'Estádio',detail:item.pais||''};
   if(t==='campeonatos')return {title:'Excluir campeonato',label:item.nome||'Campeonato',detail:item.pais||''};
+  if(t==='arbitros')return {title:'Excluir árbitro',label:item.nome||'Árbitro',detail:item.pais||''};
   return {title:'Excluir registro',label:item.nome||'este registro',detail:''};
 }
 async function deleteIdsInDb(t,ids){
@@ -5146,8 +5215,8 @@ function readCadastroPins(){try{const raw=JSON.parse(localStorage.getItem('jg-ca
 function storeCadastroPins(pins){localStorage.setItem('jg-cadastro-pins:'+user?.id,JSON.stringify(pins))}
 function cadastros(){
   content.innerHTML='';
-  tabs([['campeonatos','Campeonatos'],['clubes','Clubes'],['estadios','Estádios'],['jogadores','Jogadores']],reg,v=>{reg=v;edit=null;image=null;selectedPlayerIds.clear();lastSelectedPlayerId=null;render()});
-  const player=reg==='jogadores', stadium=reg==='estadios';
+  tabs([['campeonatos','Campeonatos'],['clubes','Clubes'],['estadios','Estádios'],['jogadores','Jogadores'],['arbitros','Árbitros']],reg,v=>{reg=v;edit=null;image=null;selectedPlayerIds.clear();lastSelectedPlayerId=null;render()});
+  const player=reg==='jogadores', stadium=reg==='estadios', referee=reg==='arbitros';
   const canPinPais=!edit&&(reg==='clubes'||reg==='estadios');
   const canPinPlayer=!edit&&player;
   const pins=(canPinPais||canPinPlayer)?readCadastroPins():null;
@@ -5580,6 +5649,27 @@ function cadastros(){
     const filterClubCombo=bindCombo(filterBar,'player_filter_club',clubs,v=>{playerClubFilter=v;playerPage=1;renderPlayersTable()},true);
     filterBar.querySelector('#clear-player-filter').onclick=()=>{playerClubFilter='';playerPage=1;filterClubCombo.clear(false);renderPlayersTable()};
     renderPlayersTable();
+    return;
+  }
+  if(referee){
+    const p=panel(`<h2>${edit?'Editar árbitro':'Novo árbitro'}</h2><form><div class="formgrid">${field('Nome','nome',x.nome)}${field('País','pais',x.pais,'text','placeholder="Opcional"',false)}</div><div class="actions"><button type="submit">Salvar</button>${edit?'<button type="button" class="secondary" data-cancel>Cancelar</button>':''}</div></form>`);
+    const form=p.querySelector('form');
+    p.querySelector('[data-cancel]')?.addEventListener('click',()=>{edit=null;image=null;render()});
+    form.onsubmit=e=>{
+      e.preventDefault();
+      const f=Object.fromEntries(new FormData(e.target));
+      const nome=String(f.nome??'').trim().replace(/\s+/g,' ');
+      const pais=String(f.pais??'').trim()||null;
+      if(!nome)return notify('Preencha o nome do árbitro.',true);
+      save('arbitros',{nome,pais});
+    };
+    const gamesByRef=new Map();
+    for(const j of data.jogos||[]){
+      if(j.arbitro_id)gamesByRef.set(j.arbitro_id,(gamesByRef.get(j.arbitro_id)||0)+1);
+    }
+    const rows=(data.arbitros||[]).slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(r=>[esc(r.nome),esc(r.pais||'—'),fmt(gamesByRef.get(r.id)||0),actions(r)]);
+    const list=table(['Nome','País','Jogos','Ações'],rows);
+    bindActions(list,'arbitros');
     return;
   }
   const camp=reg==='campeonatos';
@@ -6763,9 +6853,21 @@ function enqueueBackgroundGameSave({editId=null,gamePayload,lineupRows,goalRows,
     try{
       if(prevInFlight)await prevInFlight;
       let savedGame=null;
+      const saveGameInDb=async payload=>{
+        const run=p=>wasEdit
+          ? db.from('jogos').update(p).eq('id',editId).select('*').single()
+          : db.from('jogos').insert(p).select('*').single();
+        let res=await run(payload);
+        if(res.error&&Object.prototype.hasOwnProperty.call(payload,'arbitro_id')&&isMissingColumnError(res.error)){
+          refereeSchemaPending=true;
+          const {arbitro_id,...fallback}=payload;
+          res=await run(fallback);
+        }
+        return res;
+      };
       if(wasEdit){
         const [updRes,delLineupRes,delGoalsRes,delAssistsRes,delEventsRes]=await Promise.all([
-          db.from('jogos').update(gamePayload).eq('id',editId).select('*').single(),
+          saveGameInDb(gamePayload),
           db.from('jogo_jogadores').delete().eq('jogo_id',editId),
           db.from('jogo_gols').delete().eq('jogo_id',editId),
           (!assistSchemaPending||assistRows.length||prevAssists.length)?db.from('jogo_assistencias').delete().eq('jogo_id',editId):Promise.resolve({error:null}),
@@ -6778,7 +6880,7 @@ function enqueueBackgroundGameSave({editId=null,gamePayload,lineupRows,goalRows,
         if(delEventsRes.error&&!(isMissingTableError(delEventsRes.error)&&!goalEventRows.length))throw delEventsRes.error;
         savedGame=updRes.data;
       }else{
-        const {data:row,error}=await db.from('jogos').insert(gamePayload).select('*').single();
+        const {data:row,error}=await saveGameInDb(gamePayload);
         if(error)throw error;
         if(!row?.id)throw new Error('O banco não retornou a partida cadastrada.');
         savedGame=row;
@@ -7342,6 +7444,9 @@ function resolveBatchGamePrefill(item,queue){
   const matchedStadium=(estadioRaw&&!skipStadiumLookup)?matchStadiumByPastedName(estadioRaw,options('estadios'),queue?.stadiumAliases):null;
   const estadioId=matchedStadium?.id||'';
   const estadioNome=(!estadioId&&allowFreeStadium)?estadioRaw:'';
+  const arbitroRaw=String(item.arbitroRaw||'').trim();
+  const matchedReferee=arbitroRaw?findRefereeByName(arbitroRaw):null;
+  const arbitroId=matchedReferee?.id||'';
   const publicoVal=item.publico!=null?item.publico:null;
   const parsedScore=item.parsed?.score||null;
 
@@ -7357,6 +7462,8 @@ function resolveBatchGamePrefill(item,queue){
     estadio_id:estadioId,
     estadio_nome:estadioNome,
     estadioRaw,
+    arbitro_id:arbitroId,
+    arbitroRaw,
     publico:publicoVal,
     gols_casa:parsedScore?parsedScore.casa:null,
     gols_fora:parsedScore?parsedScore.fora:null,
@@ -7487,6 +7594,7 @@ function startLineupBatch(games,{defaultCampId='',defaultRodada='',returnToTab=n
       casaRaw:g.casaRaw||'',
       foraRaw:g.foraRaw||'',
       estadioRaw:g.estadioRaw||'',
+      arbitroRaw:g.arbitroRaw||'',
       publico:g.publico??null,
       rodadaRaw:g.rodadaRaw||'',
       parsed:g.parsed,
@@ -8241,8 +8349,8 @@ function renderGameForm(){
   const editedGameObj=get('jogos',edit);
   const x=restored?.gamePayload
     || (editedGameObj?(editedGameObj.adiado&&editedGameObj.data_estimada?{...editedGameObj,data:String(editedGameObj.data_estimada).slice(0,10)}:editedGameObj):null)
-    || (batchPrefill?.existingGame?{...batchPrefill.existingGame,data:batchPrefill.data||batchPrefill.existingGame.data,estadio_id:batchPrefill.estadio_id||batchPrefill.existingGame.estadio_id,estadio_nome:(batchPrefill.estadio_id||batchPrefill.existingGame.estadio_id)?null:(batchPrefill.estadio_nome||batchPrefill.existingGame.estadio_nome||''),publico:batchPrefill.publico!=null?batchPrefill.publico:batchPrefill.existingGame.publico,gols_casa:batchPrefill.existingGame.gols_casa!=null?batchPrefill.existingGame.gols_casa:batchPrefill.gols_casa,gols_fora:batchPrefill.existingGame.gols_fora!=null?batchPrefill.existingGame.gols_fora:batchPrefill.gols_fora}:null)
-    || (batchPrefill?{campeonato_id:batchPrefill.campeonato_id,rodada:batchPrefill.rodada,casa_id:batchPrefill.casa_id,fora_id:batchPrefill.fora_id,casa_nome:batchPrefill.casa_nome,fora_nome:batchPrefill.fora_nome,estadio_id:batchPrefill.estadio_id,estadio_nome:batchPrefill.estadio_nome,publico:batchPrefill.publico,gols_casa:batchPrefill.gols_casa,gols_fora:batchPrefill.gols_fora,data:batchPrefill.data||defaultDate}:null)
+    || (batchPrefill?.existingGame?{...batchPrefill.existingGame,data:batchPrefill.data||batchPrefill.existingGame.data,estadio_id:batchPrefill.estadio_id||batchPrefill.existingGame.estadio_id,estadio_nome:(batchPrefill.estadio_id||batchPrefill.existingGame.estadio_id)?null:(batchPrefill.estadio_nome||batchPrefill.existingGame.estadio_nome||''),arbitro_id:batchPrefill.arbitro_id||batchPrefill.existingGame.arbitro_id||'',arbitroRaw:batchPrefill.arbitroRaw||'',publico:batchPrefill.publico!=null?batchPrefill.publico:batchPrefill.existingGame.publico,gols_casa:batchPrefill.existingGame.gols_casa!=null?batchPrefill.existingGame.gols_casa:batchPrefill.gols_casa,gols_fora:batchPrefill.existingGame.gols_fora!=null?batchPrefill.existingGame.gols_fora:batchPrefill.gols_fora}:null)
+    || (batchPrefill?{campeonato_id:batchPrefill.campeonato_id,rodada:batchPrefill.rodada,casa_id:batchPrefill.casa_id,fora_id:batchPrefill.fora_id,casa_nome:batchPrefill.casa_nome,fora_nome:batchPrefill.fora_nome,estadio_id:batchPrefill.estadio_id,estadio_nome:batchPrefill.estadio_nome,arbitro_id:batchPrefill.arbitro_id,arbitroRaw:batchPrefill.arbitroRaw,publico:batchPrefill.publico,gols_casa:batchPrefill.gols_casa,gols_fora:batchPrefill.gols_fora,data:batchPrefill.data||defaultDate}:null)
     || (futurePrefill?{campeonato_id:futurePrefill.campeonato_id,rodada:futurePrefill.rodada,casa_id:futurePrefill.casa_id,casa_nome:futurePrefill.casa_nome,fora_id:futurePrefill.fora_id,fora_nome:futurePrefill.fora_nome,data:futurePrefill.data||defaultDate}:null)
     || {campeonato_id:pins.campeonato_id||(pasteModeInit==='batch'?filter.camp:''),rodada:pins.rodada,data:defaultDate};
   const lineup=buildInitialLineupState(activeEditId,x.casa_id,x.fora_id,x,restored);
@@ -8436,6 +8544,7 @@ function renderGameForm(){
         ${field('Gols fora','gols_fora',x.gols_fora??'','number','min="0" step="1"')}
         ${combo('Fora','fora_id',gameClubOptions(x.campeonato_id,x.casa_id,x.rodada,x.data,activeEditId),x.fora_id)}
         <div class="stadium-field"><button type="button" class="stadium-add" data-new-stadium>+ Cadastrar</button>${combo('Estádio','estadio_id',options('estadios'),x.estadio_id)}<small class="pasted-stadium-hint" data-pasted-stadium-hint hidden></small></div>
+        ${combo('Árbitro','arbitro_id',options('arbitros'),x.arbitro_id,true,'Opcional · pesquisa ou cadastra')}
         ${field('Público','publico',x.portoes_fechados?'0':(x.publico==null?'':fmt(x.publico)),'text','inputmode="numeric" autocomplete="off" placeholder="Opcional" pattern="[0-9.]+"',false)}
         <label class="closed-gates-check" style="display:inline-flex;align-items:center;gap:8px;min-height:42px;white-space:nowrap;cursor:pointer" title="Partida sem entrada de torcedores (não entra na taxa de ocupação média)"><input type="checkbox" name="portoes_fechados" style="width:16px;height:16px;min-height:0;padding:0;margin:0;flex-shrink:0" ${x.portoes_fechados?'checked':''}><span>Portões fechados</span></label>
       </div>
@@ -10129,6 +10238,37 @@ function renderGameForm(){
     if(isBatchMode&&campCombo.hidden.value)activeBatch.lastCampId=campCombo.hidden.value;
     refreshClubSelections();
   },false,{onClear:refreshClubSelections});
+  const refereeCombo=bindCombo(form,'arbitro_id',()=>options('arbitros'),()=>{},true,{
+    allowFreeText:true,
+    freeTextHint:txt=>`Novo árbitro "${txt}" · será cadastrado automaticamente`
+  });
+  const applyPastedReferee=async rawName=>{
+    const trimmed=String(rawName??'').trim().replace(/\s+/g,' ');
+    if(!trimmed)return;
+    const found=findRefereeByName(trimmed);
+    if(found){
+      const opt=options('arbitros').find(o=>o.id===found.id);
+      if(opt)refereeCombo.choose(opt,false);
+      return;
+    }
+    refereeCombo.setFreeText(trimmed);
+    if(refereeSchemaPending)return;
+    try{
+      const res=await ensureRefereeExists(trimmed,inferRefereeCountryFromCamp(campCombo.hidden.value));
+      if(!form.isConnected||!res?.row?.id)return;
+      const curText=refereeCombo.input.value.trim();
+      if(!refereeCombo.hidden.value&&normalizeExactPopularName(curText)===normalizeExactPopularName(trimmed)){
+        const opt=options('arbitros').find(o=>o.id===res.row.id);
+        if(opt)refereeCombo.choose(opt,false);
+      }
+      if(res.created)notify(`Árbitro "${res.row.nome}" cadastrado automaticamente.`);
+    }catch(e){
+      console.warn('Falha ao cadastrar árbitro automaticamente:',e);
+    }
+  };
+  if(!x.arbitro_id&&x.arbitroRaw){
+    applyPastedReferee(x.arbitroRaw);
+  }
   if(usePins){
     for(const key of ['data','campeonato_id','rodada']){
       const button=form.querySelector(`[data-pin="${key}"]`), input=key==='campeonato_id'?campCombo.input:f.elements.namedItem(key);
@@ -10639,6 +10779,9 @@ function renderGameForm(){
     }else if(homeCombo.hidden.value&&!activePastedStadiumRaw){
       autoStadium(homeCombo.hidden.value);
     }
+    if(singleGame.arbitroRaw){
+      applyPastedReferee(singleGame.arbitroRaw);
+    }
     if(singleGame.estadioRaw||singleGame.publico!=null)preview();
     const ignoredClubNote=ignoredClubNotes.join('; ');
     const integrity=validatePastedLineupIntegrity(parsed,{casa:homeCombo.hidden.value,fora:awayCombo.hidden.value},{ignoreSides,campId:campCombo?.hidden.value||''});
@@ -10959,6 +11102,22 @@ function renderGameForm(){
     }
     const hasAdiadoColumn=data.jogos.some(j=>Object.prototype.hasOwnProperty.call(j,'adiado'))||Boolean(activeEditId&&get('jogos',activeEditId)?.adiado);
     if(hasAdiadoColumn)gamePayload.adiado=false;
+    let arbitroId=refereeCombo.hidden.value||null;
+    const rawRefereeText=!arbitroId?refereeCombo.input.value.trim().replace(/\s+/g,' '):'';
+    if(!arbitroId&&rawRefereeText&&!refereeSchemaPending){
+      try{
+        const res=await ensureRefereeExists(rawRefereeText,inferRefereeCountryFromCamp(v.campeonato_id));
+        if(res?.row?.id){
+          arbitroId=res.row.id;
+          const opt=options('arbitros').find(o=>o.id===arbitroId);
+          if(opt&&form.isConnected)refereeCombo.choose(opt,false);
+        }
+      }catch(e){
+        return fail(`Não foi possível cadastrar o árbitro "${rawRefereeText}": ${e.message||'falha de conexão'}.`);
+      }
+    }
+    const hasRefereeCol=!refereeSchemaPending&&(data.jogos.some(j=>Object.prototype.hasOwnProperty.call(j,'arbitro_id'))||Boolean(arbitroId));
+    if(hasRefereeCol)gamePayload.arbitro_id=arbitroId;
     const hasClosedGatesCol=data.jogos.some(j=>Object.prototype.hasOwnProperty.call(j,'portoes_fechados'))||closedGates;
     if(hasClosedGatesCol)gamePayload.portoes_fechados=closedGates;
     const saveOpts={assistRows,goalEventRows,futureGameId:activeFutureGameId,returnToTab,batchItemId:isBatchMode?activeBatchItem.id:null,editIdOverride:activeEditId};
@@ -11246,10 +11405,11 @@ function renderGameList(){
     const estadioCell=j.estadio_id
       ?esc(name('estadios',j.estadio_id))
       :(j.estadio_nome?`<span class="unreg-club" title="Estádio sem cadastro">${esc(gameStadiumName(j))}</span>`:'—');
-    return [date(j.data),esc(name('campeonatos',j.campeonato_id)),esc(j.rodada),casaCell,fmt(j.gols_casa),fmt(j.gols_fora),foraCell,estadioCell,publicoCell,ocupacaoCell,esc(gameWinnerLabel(j)),adiadoCell,j._pending?'<span class="saving-pill">Salvando…</span>':actions(j)];
+    const arbitroCell=j.arbitro_id?esc(name('arbitros',j.arbitro_id)):'—';
+    return [date(j.data),esc(name('campeonatos',j.campeonato_id)),esc(j.rodada),casaCell,fmt(j.gols_casa),fmt(j.gols_fora),foraCell,estadioCell,arbitroCell,publicoCell,ocupacaoCell,esc(gameWinnerLabel(j)),adiadoCell,j._pending?'<span class="saving-pill">Salvando…</span>':actions(j)];
   });
   const visible=all.slice(start,end);
-  const p=table(['','Data','Campeonato','Rodada','Casa','Gols casa','Gols fora','Fora','Estádio','Público','Tx. ocupação','Vencedor','Adiado','Ações'],rows.map((row,i)=>{
+  const p=table(['','Data','Campeonato','Rodada','Casa','Gols casa','Gols fora','Fora','Estádio','Árbitro','Público','Tx. ocupação','Vencedor','Adiado','Ações'],rows.map((row,i)=>{
     const j=visible[i];
     const selectCell=j._pending?'':`<label class="table-check" title="Selecionar jogo"><input type="checkbox" data-select-game="${esc(j.id)}" aria-label="Selecionar ${esc(describe(j))}"></label>`;
     return [selectCell,...row];

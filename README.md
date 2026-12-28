@@ -73,3 +73,7 @@ No cadastro de campeonatos, foram adicionadas duas perguntas obrigatórias:
 2. **Busca de escalações**: todos os times ou somente clubes que possuírem elenco cadastrado. Quando marcado para buscar somente dos clubes com elenco cadastrado, clubes sem elenco não têm escalação buscada/exigida, clubes sem cadastro são salvos apenas com o nome encontrado, e para mandantes sem cadastro o estádio também é preenchido com o nome recebido sem buscar cadastro.
 
 Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor do Supabase.
+
+### Versão 104
+- Suporte ao formato tabular completo de colagem de jogos (23 colunas com `ID do jogo`, `Rodada`, `Data`, `Horário`, `Mandante`, placar, `Visitante`, `Estádio`, `Árbitro`, `Público`, `Equipe`, `Condição`, camisa, `Jogador`, `ID do jogador`, `Minutos jogados`, `Gols`, `Minutos dos gols`, `Assistências`, `Minutos das assistências` e cartões), mantendo compatibilidade com o formato anterior.
+- Cadastro e vínculo de **Árbitros** em Cadastros → Árbitros (`/cadastros/arbitros`) e na tela/lista de jogos, com cadastro automático ao colar ou informar um árbitro ainda não cadastrado. Requer `migration_arbitros.sql` executado no SQL Editor do Supabase.
