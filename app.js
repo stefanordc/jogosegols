@@ -147,6 +147,7 @@ function normalizePlayerKey(s){
 }
 function normalizeExactPopularName(s){
   return String(s??'')
+    .replace(/[\u2018\u2019\u02BC`´]/g,"'")
     .normalize('NFD').replace(/[\u0300-\u036f]/g,'')
     .replace(/ø/gi,'o').replace(/đ/gi,'d').replace(/ł/gi,'l').replace(/ß/g,'ss').replace(/ı/g,'i').replace(/İ/g,'i').replace(/æ/gi,'ae').replace(/œ/gi,'oe')
     .trim()
@@ -3326,7 +3327,435 @@ function parseLineupMatchHeaderLine(line){
   }
   return {data:isoDate,casaRaw:trimmed[1],foraRaw:trimmed[2],estadioRaw,publico,rodadaRaw};
 }
+const DEFAULT_TABULAR_COL_MAP={
+  matchId:0,rodada:1,data:2,horario:3,mandante:4,golsMandante:5,golsVisitante:6,visitante:7,
+  estadio:8,arbitro:9,publico:10,equipe:11,condicao:12,camisa:13,jogador:14,playerId:15,
+  minutos:16,gols:17,minutosGols:18,assistencias:19,minutosAssistencias:20,amarelo:21,vermelho:22
+};
+function stripCaptainSuffix(raw){
+  return String(raw??'').replace(/\s*\(\s*c\s*\)\s*$/i,'').trim();
+}
+function parseMinuteList(raw){
+  const s=String(raw??'').trim();
+  if(!s||isEmptyPasteToken(s))return [];
+  return s.split(/[,;]+/).map(x=>x.trim().replace(/['’′]/g,'')).filter(Boolean);
+}
+function minuteSortValue(minStr){
+  const s=String(minStr??'').trim();
+  if(!s)return 999;
+  const m=s.match(/^(\d+)(?:\+(\d+))?$/);
+  if(!m)return 998;
+  return Number(m[1])+(m[2]?Number(m[2])/100:0);
+}
+function parseNonNegInt(raw){
+  const s=String(raw??'').trim();
+  if(!/^\d+$/.test(s))return null;
+  const n=Number(s);
+  return Number.isSafeInteger(n)&&n>=0?n:null;
+}
+function detectTabularGameHeader(parts){
+  if(!Array.isArray(parts)||parts.length<12)return null;
+  const colMap={};
+  const matchCol=(norm,idx)=>{
+    if(norm==='id do jogo'||norm==='jogo id'||norm==='match id')colMap.matchId=idx;
+    else if(norm==='rodada'||norm==='fase'||norm==='round')colMap.rodada=idx;
+    else if(norm==='data'||norm==='date')colMap.data=idx;
+    else if(norm==='horario'||norm==='hora'||norm==='time')colMap.horario=idx;
+    else if(norm==='mandante'||norm==='casa'||norm==='home')colMap.mandante=idx;
+    else if(norm==='gols mandante'||norm==='gols casa'||norm==='home goals')colMap.golsMandante=idx;
+    else if(norm==='gols visitante'||norm==='gols fora'||norm==='away goals')colMap.golsVisitante=idx;
+    else if(norm==='visitante'||norm==='fora'||norm==='away')colMap.visitante=idx;
+    else if(norm==='estadio'||norm==='stadium')colMap.estadio=idx;
+    else if(norm==='arbitro'||norm==='referee')colMap.arbitro=idx;
+    else if(norm==='publico'||norm==='attendance')colMap.publico=idx;
+    else if(norm==='equipe'||norm==='time'||norm==='clube'||norm==='team')colMap.equipe=idx;
+    else if(norm==='condicao'||norm==='funcao'||norm==='status'||norm==='role')colMap.condicao=idx;
+    else if(norm==='numero da camisa'||norm==='camisa'||norm==='numero'||norm==='shirt')colMap.camisa=idx;
+    else if(norm==='jogador'||norm==='atleta'||norm==='player')colMap.jogador=idx;
+    else if(norm==='id do jogador'||norm==='jogador id'||norm==='player id')colMap.playerId=idx;
+    else if(norm==='minutos jogados'||norm==='minutos'||norm==='minutes')colMap.minutos=idx;
+    else if(norm==='gols'||norm==='goals')colMap.gols=idx;
+    else if(norm==='minutos dos gols'||norm==='minuto dos gols'||norm==='goal minutes')colMap.minutosGols=idx;
+    else if(norm==='assistencias'||norm==='assists')colMap.assistencias=idx;
+    else if(norm==='minutos das assistencias'||norm==='minuto das assistencias'||norm==='assist minutes')colMap.minutosAssistencias=idx;
+    else if(norm.startsWith('cartao amarelo')||norm==='amarelo')colMap.amarelo=idx;
+    else if(norm.startsWith('cartao vermelho')||norm==='vermelho')colMap.vermelho=idx;
+  };
+  parts.forEach((raw,idx)=>matchCol(normalizeText(raw),idx));
+  const required=['data','mandante','golsMandante','golsVisitante','visitante','equipe','condicao','jogador','minutos'];
+  if(required.every(k=>Number.isInteger(colMap[k])))return colMap;
+  return null;
+}
+function isTabularGameDataRow(parts,colMap){
+  if(!Array.isArray(parts)||parts.length<15)return false;
+  const isoDate=parsePasteDate(parts[colMap.data]);
+  if(!isoDate)return false;
+  if(!(parts[colMap.mandante]||'').trim()||!(parts[colMap.visitante]||'').trim())return false;
+  if(parseNonNegInt(parts[colMap.golsMandante])===null||parseNonNegInt(parts[colMap.golsVisitante])===null)return false;
+  if(!(parts[colMap.equipe]||'').trim())return false;
+  if(!parseLineupRoleToken(parts[colMap.condicao]))return false;
+  if(!stripCaptainSuffix(parts[colMap.jogador]))return false;
+  return true;
+}
+function resolveTabularSideSubstitutions(starters,subs){
+  const totalSubs=subs.length;
+  if(!totalSubs)return;
+  const starterCandidates=starters
+    .map((e,idx)=>({e,idx,rem:90-e._minutes}))
+    .filter(x=>x.e._minutes<90&&!x.e._hasRedCard);
+  const subItems=subs.map((e,idx)=>({e,idx,min:e._minutes}));
+  const usedStarters=new Set();
+  const usedSubs=new Set();
+  let marked=0;
+  const markStarter=idx=>{
+    if(!usedStarters.has(idx)){
+      usedStarters.add(idx);
+      starters[idx].substituido=true;
+      marked++;
+    }
+  };
+  // 1. Correspondência exata 1-para-1: (90 - min_titular) === min_reserva
+  for(const s of subItems){
+    const hit=starterCandidates.find(c=>!usedStarters.has(c.idx)&&c.rem===s.min);
+    if(hit){
+      markStarter(hit.idx);
+      usedSubs.add(s.idx);
+    }
+  }
+  // 2. Correspondência de cadeia (reserva que entrou e depois saiu): min_subA + min_subB === 90 - min_titular
+  const pickEarlierSub=(a,b)=>{
+    if(a.e._hasRedCard&&!b.e._hasRedCard)return b;
+    if(b.e._hasRedCard&&!a.e._hasRedCard)return a;
+    if(a.e._earliestEventMin<b.e._earliestEventMin)return a;
+    if(b.e._earliestEventMin<a.e._earliestEventMin)return b;
+    if(a.min!==b.min)return a.min>b.min?a:b;
+    return a.idx<b.idx?a:b;
+  };
+  for(const tol of [0,1]){
+    const remStarters=starterCandidates.filter(c=>!usedStarters.has(c.idx));
+    for(const st of remStarters){
+      const availSubs=subItems.filter(s=>!usedSubs.has(s.idx));
+      if(availSubs.length<2)break;
+      let pair=null;
+      for(let i=0;i<availSubs.length&&!pair;i++){
+        for(let j=i+1;j<availSubs.length;j++){
+          if(Math.abs((availSubs[i].min+availSubs[j].min)-st.rem)<=tol){
+            pair=[availSubs[i],availSubs[j]];
+            break;
+          }
+        }
+      }
+      if(pair){
+        markStarter(st.idx);
+        const subOff=pickEarlierSub(pair[0],pair[1]);
+        subOff.e.substituido=true;
+        marked++;
+        usedSubs.add(pair[0].idx);
+        usedSubs.add(pair[1].idx);
+      }
+    }
+  }
+  // 3. Fallback por menor diferença de minutos para titulares restantes
+  while(marked<totalSubs){
+    const availStarters=starterCandidates.filter(c=>!usedStarters.has(c.idx));
+    const availSubs=subItems.filter(s=>!usedSubs.has(s.idx));
+    if(!availStarters.length||!availSubs.length)break;
+    let best=null;
+    for(const st of availStarters){
+      for(const s of availSubs){
+        const diff=Math.abs(st.rem-s.min);
+        if(!best||diff<best.diff)best={st,s,diff};
+      }
+    }
+    if(!best)break;
+    markStarter(best.st.idx);
+    usedSubs.add(best.s.idx);
+  }
+  // 4. Se ainda faltar (ex.: reserva entrou e saiu em cadeia tripla), marca reservas não expulsos
+  if(marked<totalSubs){
+    const remSubs=subItems
+      .filter(s=>!s.e.substituido&&!s.e._hasRedCard)
+      .sort((a,b)=>(a.e._earliestEventMin-b.e._earliestEventMin)||(b.min-a.min)||(a.idx-b.idx));
+    for(const s of remSubs){
+      if(marked>=totalSubs)break;
+      s.e.substituido=true;
+      marked++;
+    }
+  }
+}
+function parseTabularGamesPaste(raw){
+  const lines=splitPlayerPasteLines(raw);
+  if(!lines.length)return null;
+  let colMap=null;
+  let hasTabular=false;
+  const groups=new Map();
+  const groupOrder=[];
+  const orphanLines=[];
+  for(const line of lines){
+    if(!line.includes('\t')){
+      if(hasTabular)orphanLines.push(line);
+      continue;
+    }
+    const parts=line.split('\t').map(s=>s.trim());
+    const detectedHeader=detectTabularGameHeader(parts);
+    if(detectedHeader){
+      colMap=detectedHeader;
+      hasTabular=true;
+      continue;
+    }
+    const activeMap=colMap||DEFAULT_TABULAR_COL_MAP;
+    if(!isTabularGameDataRow(parts,activeMap)){
+      if(hasTabular)orphanLines.push(line);
+      continue;
+    }
+    hasTabular=true;
+    const getCol=k=>Number.isInteger(activeMap[k])?(parts[activeMap[k]]??''):'';
+    const matchId=getCol('matchId').trim();
+    const rodadaRaw=getCol('rodada').trim();
+    const isoDate=parsePasteDate(getCol('data'));
+    const casaRaw=getCol('mandante').trim();
+    const foraRaw=getCol('visitante').trim();
+    const golsCasa=parseNonNegInt(getCol('golsMandante'))??0;
+    const golsFora=parseNonNegInt(getCol('golsVisitante'))??0;
+    const estadioRaw=getCol('estadio').trim();
+    const publico=parsePasteAttendance(getCol('publico'));
+    const equipeRaw=getCol('equipe').trim();
+    const tipo=parseLineupRoleToken(getCol('condicao'));
+    const camisa=parsePasteShirtNumber(getCol('camisa'));
+    const nome=stripCaptainSuffix(getCol('jogador'));
+    const externalId=getCol('playerId').trim();
+    const minVal=parseNonNegInt(getCol('minutos'));
+    const minutos=minVal??0;
+    const gols=parseNonNegInt(getCol('gols'))??0;
+    const minutosGols=parseMinuteList(getCol('minutosGols'));
+    const assistencias=parseNonNegInt(getCol('assistencias'))??0;
+    const minutosAssistencias=parseMinuteList(getCol('minutosAssistencias'));
+    const amarelo=parseMinuteList(getCol('amarelo'));
+    const vermelho=parseMinuteList(getCol('vermelho'));
+
+    const groupKey=matchId||`${isoDate}|${normalizePlayerKey(casaRaw)}|${normalizePlayerKey(foraRaw)}|${rodadaRaw}`;
+    if(!groups.has(groupKey)){
+      const g={
+        matchId,
+        data:isoDate,
+        rodadaRaw,
+        casaRaw,
+        foraRaw,
+        golsCasa,
+        golsFora,
+        estadioRaw,
+        publico,
+        rows:[]
+      };
+      groups.set(groupKey,g);
+      groupOrder.push(g);
+    }
+    const g=groups.get(groupKey);
+    if(g.publico===null&&publico!==null)g.publico=publico;
+    if(!g.estadioRaw&&estadioRaw)g.estadioRaw=estadioRaw;
+    g.rows.push({equipeRaw,tipo,camisa,nome,externalId,minutos,gols,minutosGols,assistencias,minutosAssistencias,amarelo,vermelho,line});
+  }
+  if(!groupOrder.length)return null;
+
+  const games=[];
+  for(const g of groupOrder){
+    const sides={
+      casa:{clubName:g.casaRaw,clubNames:g.casaRaw?[g.casaRaw]:[],formation:'',starters:[],subs:[],coach:null,goals:[],ownGoals:0},
+      fora:{clubName:g.foraRaw,clubNames:g.foraRaw?[g.foraRaw]:[],formation:'',starters:[],subs:[],coach:null,goals:[],ownGoals:0}
+    };
+    const ignoredLines=[];
+    const overflowLines=[];
+    const warnings=[];
+    const rawGoalsBySide={casa:[],fora:[]};
+    const rawAssistsBySide={casa:[],fora:[]};
+    let parsedCount=0;
+    const casaKey=normalizePlayerKey(g.casaRaw);
+    const foraKey=normalizePlayerKey(g.foraRaw);
+    const resolveRowSide=equipeRaw=>{
+      const ek=normalizePlayerKey(equipeRaw);
+      if(!ek)return '';
+      if(ek===casaKey)return 'casa';
+      if(ek===foraKey)return 'fora';
+      if(casaKey&&(hasTokenSequence(ek,casaKey)||hasTokenSequence(casaKey,ek)))return 'casa';
+      if(foraKey&&(hasTokenSequence(ek,foraKey)||hasTokenSequence(foraKey,ek)))return 'fora';
+      return '';
+    };
+
+    for(const r of g.rows){
+      const side=resolveRowSide(r.equipeRaw);
+      if(!side){ignoredLines.push(r.line);continue}
+      const bucket=sides[side];
+      if(r.equipeRaw){
+        const ck=normalizePlayerKey(r.equipeRaw);
+        if(ck&&!bucket.clubNames.some(c=>normalizePlayerKey(c)===ck))bucket.clubNames.push(r.equipeRaw);
+      }
+      // Reservas com 0 minutos (que não entraram) são ignorados, mantendo a regra do app.
+      if(r.tipo==='reserva'&&r.minutos<=0&&r.gols<=0&&r.assistencias<=0)continue;
+
+      const allEvMins=[...r.minutosGols,...r.minutosAssistencias,...r.amarelo,...r.vermelho].map(minuteSortValue).filter(v=>v<998);
+      const entry={
+        side,
+        clubName:r.equipeRaw,
+        formation:'',
+        tipo:r.tipo,
+        camisa:r.camisa,
+        nome:r.nome,
+        substituido:false,
+        url:'',
+        urlSlugName:'',
+        externalId:r.externalId,
+        _minutes:r.minutos,
+        _hasRedCard:r.vermelho.length>0,
+        _earliestEventMin:allEvMins.length?Math.min(...allEvMins):999
+      };
+      let slotRef=null;
+      if(r.tipo==='titular'){
+        if(bucket.starters.length<11){
+          slotRef={tipo:'titular',slotIndex:bucket.starters.length};
+          bucket.starters.push(entry);
+          parsedCount++;
+        }else{
+          overflowLines.push(r.line);
+        }
+      }else if(r.tipo==='reserva'){
+        if(bucket.subs.length<MAX_SUBS){
+          slotRef={tipo:'reserva',slotIndex:bucket.subs.length};
+          bucket.subs.push(entry);
+          parsedCount++;
+        }else{
+          overflowLines.push(r.line);
+        }
+      }else if(r.tipo==='tecnico'){
+        if(!bucket.coach){
+          bucket.coach=entry;
+          parsedCount++;
+        }else{
+          overflowLines.push(r.line);
+        }
+      }
+      const playerRef={nome:r.nome,url:'',urlSlugName:'',externalId:r.externalId,slotRef};
+      const playerKey=r.externalId?`id:${r.externalId}`:`${side}:${r.tipo}:${slotRef?.slotIndex??r.nome}`;
+      if(r.gols>0){
+        const count=r.gols;
+        for(let k=0;k<count;k++){
+          rawGoalsBySide[side].push({
+            autor:playerRef,
+            autorKey:playerKey,
+            minute:r.minutosGols[k]||'',
+            assistente:null,
+            scoreKey:''
+          });
+        }
+      }
+      if(r.assistencias>0){
+        const count=r.assistencias;
+        for(let k=0;k<count;k++){
+          rawAssistsBySide[side].push({
+            ref:playerRef,
+            playerKey,
+            minute:r.minutosAssistencias[k]||''
+          });
+        }
+      }
+    }
+
+    // Calcula substituições com precisão a partir de minutos jogados e cartões vermelhos
+    for(const side of ['casa','fora']){
+      resolveTabularSideSubstitutions(sides[side].starters,sides[side].subs);
+      for(const e of [...sides[side].starters,...sides[side].subs]){
+        delete e._minutes;
+        delete e._hasRedCard;
+        delete e._earliestEventMin;
+      }
+    }
+
+    // Pareia assistências aos gols pelo minuto exato no mesmo time
+    for(const side of ['casa','fora']){
+      const sideGoals=rawGoalsBySide[side];
+      const sideAssists=rawAssistsBySide[side];
+      const unmatchedAssists=[];
+      for(const a of sideAssists){
+        if(a.minute){
+          const target=sideGoals.find(gl=>!gl.assistente&&gl.minute===a.minute&&gl.autorKey!==a.playerKey);
+          if(target){target.assistente=a.ref;continue}
+        }
+        unmatchedAssists.push(a);
+      }
+      for(const a of unmatchedAssists){
+        if(a.minute)continue;
+        const target=sideGoals.find(gl=>!gl.assistente&&gl.autorKey!==a.playerKey);
+        if(target)target.assistente=a.ref;
+      }
+    }
+
+    // Detecta gols contra (quando a soma de gols dos jogadores de um lado excede o placar e o adversário tem déficit)
+    const expectedScore={casa:g.golsCasa,fora:g.golsFora};
+    const finalGoals={casa:rawGoalsBySide.casa.slice(),fora:rawGoalsBySide.fora.slice()};
+    for(const [fromSide,toSide] of [['casa','fora'],['fora','casa']]){
+      const excess=finalGoals[fromSide].length-expectedScore[fromSide];
+      const deficit=expectedScore[toSide]-finalGoals[toSide].length;
+      if(excess>0&&deficit>0){
+        const ownCount=Math.min(excess,deficit);
+        sides[toSide].ownGoals+=ownCount;
+        const assisted=finalGoals[fromSide].filter(gl=>Boolean(gl.assistente));
+        const unassisted=finalGoals[fromSide].filter(gl=>!gl.assistente);
+        if(unassisted.length===ownCount){
+          // Inequívoco: os gols sem assistência daquele lado são exatamente os gols contra
+          finalGoals[fromSide]=assisted;
+        }else if(unassisted.length>ownCount){
+          // Ambíguo: mais gols sem assistência do que gols contra — mantém os com assistência e pede confirmação dos demais
+          const keepNeed=Math.max(0,expectedScore[fromSide]-assisted.length);
+          const placeholders=Array.from({length:keepNeed},()=>({autor:null,assistente:null,minute:'',scoreKey:''}));
+          finalGoals[fromSide]=[...assisted,...placeholders];
+          const fromLabel=fromSide==='casa'?g.casaRaw:g.foraRaw;
+          const toLabel=toSide==='casa'?g.casaRaw:g.foraRaw;
+          const cands=unassisted.map(u=>`${u.autor?.nome||'Jogador'}${u.minute?` (${u.minute}')`:''}`).join(', ');
+          warnings.push(`${ownCount} gol(s) contra detectado(s) a favor de ${toLabel} — confirme o(s) autor(es) sem assistência de ${fromLabel}: ${cands}`);
+        }else{
+          const keepNeed=Math.max(0,expectedScore[fromSide]);
+          finalGoals[fromSide]=assisted.slice(0,keepNeed);
+          while(finalGoals[fromSide].length<keepNeed){
+            finalGoals[fromSide].push({autor:null,assistente:null,minute:'',scoreKey:''});
+          }
+          const toLabel=toSide==='casa'?g.casaRaw:g.foraRaw;
+          warnings.push(`${ownCount} gol(s) contra detectado(s) a favor de ${toLabel} — revise os autores de gol`);
+        }
+      }
+    }
+
+    for(const side of ['casa','fora']){
+      finalGoals[side].sort((a,b)=>minuteSortValue(a.minute)-minuteSortValue(b.minute));
+      sides[side].goals=finalGoals[side].map(gl=>({autor:gl.autor,assistente:gl.assistente,scoreKey:''}));
+    }
+
+    const score={casa:g.golsCasa,fora:g.golsFora};
+    const eventCount=sides.casa.goals.length+sides.casa.ownGoals+sides.fora.goals.length+sides.fora.ownGoals;
+    if(!parsedCount)continue;
+    games.push({
+      data:g.data,
+      casaRaw:g.casaRaw,
+      foraRaw:g.foraRaw,
+      estadioRaw:g.estadioRaw||'',
+      publico:g.publico??null,
+      rodadaRaw:g.rodadaRaw||'',
+      parsed:{
+        sides,
+        parsedCount,
+        ignoredLines,
+        overflowLines,
+        hasGoalEvents:true,
+        score,
+        eventCount,
+        maxEventScore:score,
+        warnings
+      }
+    });
+  }
+  return {hasMatchHeaders:true,games,emptyHeaders:0,orphanLines};
+}
 function parseMultiGameLineupPaste(raw){
+  const tabular=parseTabularGamesPaste(raw);
+  if(tabular)return tabular;
   const lines=splitPlayerPasteLines(raw);
   const blocks=[];
   let current=null;
@@ -3417,16 +3846,23 @@ function matchStrictLineupEntry(entry,info){
   const cands=info.filter(x=>x.ps===shirt&&x.pk===nameKey);
   return cands.length===1?cands[0].p:null;
 }
-// Vínculos salvos: o ID do perfil no Transfermarkt é a chave principal (não muda com nome, camisa ou clube).
-// Sem URL, vale clube + camisa + nome colado.
+// Vínculos salvos: o ID do perfil (Transfermarkt ou ID externo do jogador) é a chave principal (não muda com nome, camisa ou clube).
+// Sem ID/URL, vale clube + camisa + nome colado.
 function transfermarktLinkKey(url){
   const m=String(url??'').match(/transfermarkt\.[^/]+\/[^/]+\/profil\/(spieler|trainer)\/(\d+)/i);
   return m?`tm:${m[1].toLowerCase()}:${m[2]}`:'';
+}
+function externalPlayerLinkKey(externalId,tipo='titular'){
+  const s=String(externalId??'').trim();
+  if(!s)return '';
+  return `ext:${tipo==='tecnico'?'coach':'player'}:${s}`;
 }
 function lineupLinkKeys(entry,clubId){
   const keys=[];
   const tm=transfermarktLinkKey(entry.url);
   if(tm)keys.push(tm);
+  const ext=externalPlayerLinkKey(entry.externalId,entry.tipo);
+  if(ext)keys.push(ext);
   const nameKey=normalizeExactPopularName(entry.nome);
   if(clubId&&nameKey)keys.push(`nome:${clubId}:${entry.tipo==='tecnico'?'tecnico':normalizeShirtVal(entry.camisa)}:${nameKey}`);
   return keys;
@@ -3435,11 +3871,13 @@ function findLinkedPlayer(entry,clubId){
   const links=data.jogador_vinculos||[];
   const isCoach=entry.tipo==='tecnico';
   const tm=transfermarktLinkKey(entry.url);
+  const ext=externalPlayerLinkKey(entry.externalId,entry.tipo);
   for(const key of lineupLinkKeys(entry,clubId)){
     const link=links.find(r=>r.chave===key);
     if(!link)continue;
-    // Mesmo nome/camisa, mas outro perfil do Transfermarkt: é outra pessoa.
+    // Mesmo nome/camisa, mas outro perfil do Transfermarkt ou outro ID externo: é outra pessoa.
     if(tm&&key!==tm&&links.some(r=>r.jogador_id===link.jogador_id&&r.chave.startsWith('tm:')&&r.chave!==tm))continue;
+    if(ext&&key!==ext&&links.some(r=>r.jogador_id===link.jogador_id&&r.chave.startsWith('ext:')&&r.chave!==ext))continue;
     const player=get('jogadores',link.jogador_id);
     if(player&&(player.posicao==='Técnico')===isCoach)return player;
   }
@@ -3451,11 +3889,13 @@ function findObviousPlayer(entry,clubId){
   const isCoach=entry.tipo==='tecnico';
   const links=data.jogador_vinculos||[];
   const tm=transfermarktLinkKey(entry.url);
+  const ext=externalPlayerLinkKey(entry.externalId,entry.tipo);
   const tokens=v=>normalizePlayerKey(v).split(' ').filter(Boolean);
   const contains=(a,b)=>b.length>0&&b.every(t=>a.includes(t))&&b.some(t=>t.length>=3);
   const pool=data.jogadores.filter(p=>
     p.clube_id===clubId&&(p.posicao==='Técnico')===isCoach&&
-    !(tm&&links.some(r=>r.jogador_id===p.id&&r.chave.startsWith('tm:')&&r.chave!==tm))
+    !(tm&&links.some(r=>r.jogador_id===p.id&&r.chave.startsWith('tm:')&&r.chave!==tm))&&
+    !(ext&&links.some(r=>r.jogador_id===p.id&&r.chave.startsWith('ext:')&&r.chave!==ext))
   );
   const sources=[entry.nome,entry.urlSlugName].map(tokens);
   const compatible=p=>[p.nome_popular,p.nome_completo].map(tokens).some(t=>sources.some(src=>contains(src,t)||contains(t,src)));
@@ -3661,6 +4101,9 @@ function validatePastedLineupIntegrity(parsed,selectedClubs,{ignoreSides=[],camp
     if(cG!==parsed.maxEventScore.casa||fG!==parsed.maxEventScore.fora){
       warnings.push(`Placar das linhas de gol (${cG}×${fG}) difere do placar indicado (${parsed.maxEventScore.casa}×${parsed.maxEventScore.fora})`);
     }
+  }
+  if(Array.isArray(parsed.warnings)&&parsed.warnings.length){
+    warnings.push(...parsed.warnings);
   }
   return {errors,warnings};
 }
@@ -8268,7 +8711,9 @@ function renderGameForm(){
       <div class="lineup-missing-list">
         ${unidentifiedLineupEntries.map(entry=>{
           const sideTxt=entry.side==='casa'?'Mandante':'Visitante';
-          const slugHint=entry.urlSlugName&&normalizePlayerKey(entry.urlSlugName)!==normalizePlayerKey(entry.nome)?` <small class="missing-slug">(${esc(entry.urlSlugName)})</small>`:'';
+          const slugHint=entry.urlSlugName&&normalizePlayerKey(entry.urlSlugName)!==normalizePlayerKey(entry.nome)
+            ? ` <small class="missing-slug">(${esc(entry.urlSlugName)})</small>`
+            : (entry.externalId?` <small class="missing-slug">(ID ${esc(entry.externalId)})</small>`:'');
           const safeUrl=entry.url&&/^https?:\/\/\S+$/i.test(entry.url)?entry.url:'';
           const diag=diagnoseUnmatchedLineupEntry(entry,entry.clubId,findAssignedSlotLabel);
           const otherClubPlayer=diag.otherClubPlayer;
@@ -8540,7 +8985,7 @@ function renderGameForm(){
       </div>
       <div class="team-ignored-box" data-team-ignored hidden></div>
       <div class="team-lineup-body" data-team-body>
-      <label>Formação tática<input type="text" name="formacao_${side}" list="formations-list" autocomplete="off" placeholder="Ex.: 4-3-3, 4-2-3-1, 3-4-3" value="${esc(lineup[side].formation)}"></label>
+      <label>Formação tática (opcional)<input type="text" name="formacao_${side}" list="formations-list" autocomplete="off" placeholder="Ex.: 4-3-3, 4-2-3-1, 3-4-3" value="${esc(lineup[side].formation)}"></label>
       <div class="lineup-section">
         <div class="lineup-section-head">
           <h4>Titulares (11 obrigatórios)</h4>
@@ -9094,8 +9539,8 @@ function renderGameForm(){
           if(sid&&sid!==excludeId&&participating.has(sid))return sid;
         }
         const clubId=lineup[side].clubId;
-        if(clubId&&ref.url){
-          const linked=findLinkedPlayer({tipo:'titular',nome:ref.nome,url:ref.url,urlSlugName:ref.urlSlugName},clubId);
+        if(clubId&&(ref.url||ref.externalId)){
+          const linked=findLinkedPlayer({tipo:'titular',nome:ref.nome,url:ref.url,urlSlugName:ref.urlSlugName,externalId:ref.externalId},clubId);
           if(linked&&linked.id!==excludeId&&participating.has(linked.id))return linked.id;
         }
         const partPlayers=[...participating].filter(id=>id&&id!==excludeId).map(id=>get('jogadores',id)).filter(Boolean);
@@ -9859,15 +10304,15 @@ function renderGameForm(){
     });
     if(currentPasteMode==='batch'){
       if(lineupTitleEl)lineupTitleEl.textContent='Colar escalações de todos os jogos';
-      if(lineupDescEl)lineupDescEl.innerHTML='Cole várias partidas de uma vez, começando cada jogo com <strong>Data · Casa · Fora · Estádio · Público · Fase (opcional)</strong> seguido das linhas da escalação — e, opcionalmente, linhas de <strong>Gol / Gol contra / Assistência</strong> para preencher placar, autores e assistentes automaticamente.';
+      if(lineupDescEl)lineupDescEl.innerHTML='Cole a tabela completa dos jogos (<strong>ID do jogo · Rodada · Data · Mandante · Placar · Visitante · Estádio · Público · Equipe · Condição · Camisa · Jogador · ID do jogador · Minutos · Gols · Assistências</strong>) ou o formato anterior por blocos de partida. Placar, substituições, gols, assistências e gols contra são preenchidos automaticamente.';
       lineupPasteEl.rows=6;
-      lineupPasteEl.placeholder='21/03/2026\tSão Paulo FC\tSE Palmeiras\tMorumBIS\t54.210\nSão Paulo FC\tCasa\t4-3-1-2\tTitular\t23\tRafael\tNão\thttps://...\n...\n22/03/2026\tSC Corinthians\tCR Flamengo\tNeo Química Arena\t41.896\nSC Corinthians\tCasa\t4-3-1-2\tTitular\t1\tHugo Souza\tNão\thttps://...';
+      lineupPasteEl.placeholder='Cole as linhas dos jogos (com ou sem cabeçalho)\nNovo formato: ID do jogo\tRodada\tData\tHorário\tMandante\tGols mandante\tGols visitante\tVisitante\tEstádio\t...\nOu formato anterior: Data\tCasa\tFora\tEstádio\tPúblico';
       lineupProcessBtn.textContent='Iniciar sequência de jogos';
     }else{
       if(lineupTitleEl)lineupTitleEl.textContent='Colar escalação da partida';
-      if(lineupDescEl)lineupDescEl.innerHTML='Cole as linhas com clube, lado (Casa/Fora), formação, função (Titular, Reserva, Técnico), camisa, nome e substituição. Aceita também linhas opcionais de <strong>Gol / Gol contra / Assistência</strong> (preenchendo placar e autores automaticamente) e cabeçalho <strong>Data · Casa · Fora · Estádio · Público · Fase (opcional)</strong> (vários jogos iniciam a sequência).';
+      if(lineupDescEl)lineupDescEl.innerHTML='Aceita o <strong>formato tabular completo</strong> (ID do jogo, Rodada, Data, Mandante, Placar, Visitante, Estádio, Público, Equipe, Condição, Camisa, Jogador, ID do jogador, Minutos, Gols e Assistências) e também o <strong>formato anterior</strong>. Colando mais de um jogo, a sequência em lote é iniciada automaticamente.';
       lineupPasteEl.rows=4;
-      lineupPasteEl.placeholder='Cole as linhas da escalação aqui (uma por linha)\nEx.: 21/03/2026\tSão Paulo FC\tSE Palmeiras\tMorumBIS\t54.210\nSão Paulo FC\tCasa\t4-3-1-2\tTitular\t23\tRafael\tNão\thttps://...';
+      lineupPasteEl.placeholder='Cole as linhas do(s) jogo(s) aqui (com ou sem cabeçalho)\nNovo formato: 12252530\t1\t21/08/2026\t16:00\tArsenal\t3\t0\tCoventry City\tEmirates Stadium\t...\nOu formato anterior: Clube\tCasa\t4-3-3\tTitular\t9\tJogador\tNão\thttps://...';
       lineupProcessBtn.textContent='Processar escalação';
     }
   };
@@ -10394,10 +10839,8 @@ function renderGameForm(){
     const golsCasa=Number(v.gols_casa), golsFora=Number(v.gols_fora);
     const casaNeedsLineup=sideRequiresLineup(campObjForSubmit,casaId);
     const foraNeedsLineup=sideRequiresLineup(campObjForSubmit,foraId);
-    const formacaoCasa=casaNeedsLineup?lineup.casa.formation.trim():null;
-    const formacaoFora=foraNeedsLineup?lineup.fora.formation.trim():null;
-    if(casaNeedsLineup&&!formacaoCasa)return fail('Informe a formação tática do time mandante.');
-    if(foraNeedsLineup&&!formacaoFora)return fail('Informe a formação tática do time visitante.');
+    const formacaoCasa=casaNeedsLineup?(lineup.casa.formation.trim()||null):null;
+    const formacaoFora=foraNeedsLineup?(lineup.fora.formation.trim()||null):null;
 
     const lineupRows=[], goalRows=[], assistRows=[], goalEventRows=[];
     for(const side of ['casa','fora']){
