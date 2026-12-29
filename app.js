@@ -3390,7 +3390,8 @@ function parseLineupMatchHeaderLine(line){
 const DEFAULT_TABULAR_COL_MAP={
   matchId:0,rodada:1,data:2,horario:3,mandante:4,golsMandante:5,golsVisitante:6,visitante:7,
   estadio:8,arbitro:9,publico:10,equipe:11,condicao:12,camisa:13,jogador:14,playerId:15,
-  minutos:16,gols:17,minutosGols:18,assistencias:19,minutosAssistencias:20,amarelo:21,vermelho:22
+  minutos:16,gols:17,minutosGols:18,assistencias:19,minutosAssistencias:20,amarelo:21,vermelho:22,
+  penaltiDesperdicado:23,penaltiDefendido:24,esquemaTatico:25,golsContra:26,minutosGolsContra:27
 };
 function stripCaptainSuffix(raw){
   return String(raw??'').replace(/\s*\(\s*c\s*\)\s*$/i,'').trim();
@@ -3440,6 +3441,11 @@ function detectTabularGameHeader(parts){
     else if(norm==='minutos das assistencias'||norm==='minuto das assistencias'||norm==='assist minutes')colMap.minutosAssistencias=idx;
     else if(norm.startsWith('cartao amarelo')||norm==='amarelo')colMap.amarelo=idx;
     else if(norm.startsWith('cartao vermelho')||norm==='vermelho')colMap.vermelho=idx;
+    else if(norm.startsWith('penalti desperdicado'))colMap.penaltiDesperdicado=idx;
+    else if(norm.startsWith('penalti defendido'))colMap.penaltiDefendido=idx;
+    else if(norm==='esquema tatico'||norm==='esquema'||norm==='formacao'||norm==='formacao tatica'||norm==='formation')colMap.esquemaTatico=idx;
+    else if(norm==='gols contra'||norm==='gol contra'||norm==='own goals'||norm==='own goal')colMap.golsContra=idx;
+    else if(norm==='minutos dos gols contra'||norm==='minuto dos gols contra'||norm==='minutos do gol contra'||norm==='own goal minutes')colMap.minutosGolsContra=idx;
   };
   parts.forEach((raw,idx)=>matchCol(normalizeText(raw),idx));
   const required=['data','mandante','golsMandante','golsVisitante','visitante','equipe','condicao','jogador','minutos'];
@@ -3593,6 +3599,9 @@ function parseTabularGamesPaste(raw){
     const minutosAssistencias=parseMinuteList(getCol('minutosAssistencias'));
     const amarelo=parseMinuteList(getCol('amarelo'));
     const vermelho=parseMinuteList(getCol('vermelho'));
+    const esquemaTatico=getCol('esquemaTatico').trim();
+    const golsContra=parseNonNegInt(getCol('golsContra'))??0;
+    const minutosGolsContra=parseMinuteList(getCol('minutosGolsContra'));
 
     const groupKey=matchId||`${isoDate}|${normalizePlayerKey(casaRaw)}|${normalizePlayerKey(foraRaw)}|${rodadaRaw}`;
     if(!groups.has(groupKey)){
@@ -3616,7 +3625,7 @@ function parseTabularGamesPaste(raw){
     if(g.publico===null&&publico!==null)g.publico=publico;
     if(!g.estadioRaw&&estadioRaw)g.estadioRaw=estadioRaw;
     if(!g.arbitroRaw&&arbitroRaw)g.arbitroRaw=arbitroRaw;
-    g.rows.push({equipeRaw,tipo,camisa,nome,externalId,minutos,gols,minutosGols,assistencias,minutosAssistencias,amarelo,vermelho,line});
+    g.rows.push({equipeRaw,tipo,camisa,nome,externalId,minutos,gols,minutosGols,assistencias,minutosAssistencias,amarelo,vermelho,esquemaTatico,golsContra,minutosGolsContra,line});
   }
   if(!groupOrder.length)return null;
 
@@ -3652,14 +3661,21 @@ function parseTabularGamesPaste(raw){
         const ck=normalizePlayerKey(r.equipeRaw);
         if(ck&&!bucket.clubNames.some(c=>normalizePlayerKey(c)===ck))bucket.clubNames.push(r.equipeRaw);
       }
+      if(r.esquemaTatico&&!bucket.formation)bucket.formation=r.esquemaTatico;
+      // Gol contra vem na linha do jogador que marcou contra o próprio time,
+      // portanto conta como gol contra a favor da equipe adversária.
+      if(r.golsContra>0){
+        const oppSide=side==='casa'?'fora':'casa';
+        sides[oppSide].ownGoals+=r.golsContra;
+      }
       // Reservas com 0 minutos (que não entraram) são ignorados, mantendo a regra do app.
-      if(r.tipo==='reserva'&&r.minutos<=0&&r.gols<=0&&r.assistencias<=0)continue;
+      if(r.tipo==='reserva'&&r.minutos<=0&&r.gols<=0&&r.assistencias<=0&&r.golsContra<=0)continue;
 
-      const allEvMins=[...r.minutosGols,...r.minutosAssistencias,...r.amarelo,...r.vermelho].map(minuteSortValue).filter(v=>v<998);
+      const allEvMins=[...r.minutosGols,...r.minutosAssistencias,...r.minutosGolsContra,...r.amarelo,...r.vermelho].map(minuteSortValue).filter(v=>v<998);
       const entry={
         side,
         clubName:r.equipeRaw,
-        formation:'',
+        formation:r.esquemaTatico||bucket.formation||'',
         tipo:r.tipo,
         camisa:r.camisa,
         nome:r.nome,
@@ -3752,12 +3768,12 @@ function parseTabularGamesPaste(raw){
       }
     }
 
-    // Detecta gols contra (quando a soma de gols dos jogadores de um lado excede o placar e o adversário tem déficit)
+    // Fallback para planilhas antigas sem coluna "Gols contra": detecta quando gols de um lado excedem o placar e o adversário tem déficit
     const expectedScore={casa:g.golsCasa,fora:g.golsFora};
     const finalGoals={casa:rawGoalsBySide.casa.slice(),fora:rawGoalsBySide.fora.slice()};
     for(const [fromSide,toSide] of [['casa','fora'],['fora','casa']]){
-      const excess=finalGoals[fromSide].length-expectedScore[fromSide];
-      const deficit=expectedScore[toSide]-finalGoals[toSide].length;
+      const excess=(finalGoals[fromSide].length+sides[fromSide].ownGoals)-expectedScore[fromSide];
+      const deficit=expectedScore[toSide]-(finalGoals[toSide].length+sides[toSide].ownGoals);
       if(excess>0&&deficit>0){
         const ownCount=Math.min(excess,deficit);
         sides[toSide].ownGoals+=ownCount;

@@ -87,3 +87,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 107
 - Ao clicar em **Iniciar sequência de jogos**, o app exibe progresso em tempo real no botão e no status, ignora partidas já inseridas e salva cada jogo sem divergência em sequência imediata — parando apenas quando encontra uma divergência e retomando automaticamente os próximos jogos assim que ela é salva.
+
+### Versão 108
+- Suporte às novas colunas da colagem tabular: **Esquema tático** (`formacao_casa`/`formacao_fora`) e **Gols contra / Minutos dos gols contra** (somados automaticamente como gols contra a favor da equipe adversária, fechando o placar sem divergências).
