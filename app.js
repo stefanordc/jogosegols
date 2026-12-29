@@ -3999,6 +3999,25 @@ async function saveLineupLink(entry,playerId){
   const keys=new Set(saved.map(r=>r.chave));
   data.jogador_vinculos=[...(data.jogador_vinculos||[]).filter(r=>!keys.has(r.chave)),...saved];
 }
+function findSameClubExactNameShirtChange(entry,clubId){
+  if(!clubId||entry.tipo==='tecnico')return null;
+  const nameKey=normalizeExactPopularName(entry.nome);
+  const shirt=normalizeShirtVal(entry.camisa);
+  if(!nameKey||!shirt)return null;
+  const links=data.jogador_vinculos||[];
+  const tm=transfermarktLinkKey(entry.url);
+  const ext=externalPlayerLinkKey(entry.externalId,entry.tipo);
+  const pool=data.jogadores.filter(p=>
+    p.clube_id===clubId&&p.posicao!=='Técnico'&&
+    !(tm&&links.some(r=>r.jogador_id===p.id&&r.chave.startsWith('tm:')&&r.chave!==tm))&&
+    !(ext&&links.some(r=>r.jogador_id===p.id&&r.chave.startsWith('ext:')&&r.chave!==ext))
+  );
+  const exactPop=pool.filter(p=>normalizeExactPopularName(p.nome_popular)===nameKey);
+  if(exactPop.length===1)return exactPop[0];
+  if(exactPop.length>1)return null;
+  const exactFull=pool.filter(p=>normalizeExactPopularName(p.nome_completo)===nameKey);
+  return exactFull.length===1?exactFull[0]:null;
+}
 function matchLineupPerson(entry,clubId,usedIds=new Set()){
   if(!clubId)return null;
   const linked=findLinkedPlayer(entry,clubId);
@@ -4013,7 +4032,9 @@ function matchLineupPerson(entry,clubId,usedIds=new Set()){
   const strict=matchStrictLineupEntry(entry,buildPlayerMatchInfo(pool));
   if(strict)return strict;
   const obvious=findObviousPlayer(entry,clubId);
-  return obvious&&!usedIds.has(obvious.id)?obvious:null;
+  if(obvious&&!usedIds.has(obvious.id))return obvious;
+  const sameName=findSameClubExactNameShirtChange(entry,clubId);
+  return sameName&&!usedIds.has(sameName.id)?sameName:null;
 }
 function matchLineupBatch(entries,clubId){
   const results=new Array(entries.length).fill(null);
@@ -4046,6 +4067,7 @@ function matchLineupBatch(entries,clubId){
   });
   apply(entry=>matchStrictLineupEntry(entry,info));
   apply(entry=>findObviousPlayer(entry,clubId));
+  apply(entry=>findSameClubExactNameShirtChange(entry,clubId));
   return results;
 }
 function findPlayerInOtherClub(entry,excludeClubId){
@@ -7776,6 +7798,7 @@ async function evaluateAndPrepareAutoSave(item,queue,otherPendingItems=[]){
 
   const lineupRows=[], goalRows=[], assistRows=[], goalEventRows=[];
   const newLinkRows=[];
+  const pendingShirtUpdates=new Map();
   const existingLinkKeys=new Set((data.jogador_vinculos||[]).map(r=>r.chave));
   const coachIds={casa:null,fora:null};
   const ownGoalsBySide={casa:0,fora:0};
@@ -7798,7 +7821,6 @@ async function evaluateAndPrepareAutoSave(item,queue,otherPendingItems=[]){
 
     const starterObjs=[];
     const starterIdSet=new Set();
-    const shirtChanges=[];
     const clubPlayersPool=data.jogadores.filter(p=>p.clube_id===clubId&&p.posicao!=='Técnico');
     const strictInfo=buildPlayerMatchInfo(clubPlayersPool);
 
@@ -7825,7 +7847,7 @@ async function evaluateAndPrepareAutoSave(item,queue,otherPendingItems=[]){
       if(!matched)return;
       const pastedShirt=parsePasteShirtNumber(entry.camisa);
       if(pastedShirt&&normalizeShirtVal(matched.numero_camisa)!==String(pastedShirt)){
-        shirtChanges.push(`${matched.nome_popular} (#${matched.numero_camisa??'—'} → #${pastedShirt})`);
+        pendingShirtUpdates.set(matched.id,{playerId:matched.id,nome:matched.nome_popular||entry.nome,newShirt:pastedShirt});
       }
       starterIdSet.add(matched.id);
       const effectiveShirt=pastedShirt??(matched.numero_camisa!=null?Number(matched.numero_camisa):null);
@@ -7846,7 +7868,7 @@ async function evaluateAndPrepareAutoSave(item,queue,otherPendingItems=[]){
       }
       const pastedShirt=parsePasteShirtNumber(entry.camisa);
       if(pastedShirt&&normalizeShirtVal(matched.numero_camisa)!==String(pastedShirt)){
-        shirtChanges.push(`${matched.nome_popular} (#${matched.numero_camisa??'—'} → #${pastedShirt})`);
+        pendingShirtUpdates.set(matched.id,{playerId:matched.id,nome:matched.nome_popular||entry.nome,newShirt:pastedShirt});
       }
       subIdSet.add(matched.id);
       const effectiveShirt=pastedShirt??(matched.numero_camisa!=null?Number(matched.numero_camisa):null);
@@ -7854,7 +7876,6 @@ async function evaluateAndPrepareAutoSave(item,queue,otherPendingItems=[]){
       recordLinkIfNew(entry,matched);
     });
     if(missingSubs)reasons.push(`${label}: ${missingSubs} reserva(s) não identificado(s) ou em conflito.`);
-    if(shirtChanges.length)reasons.push(`${label}: mudança de camisa detectada (${shirtChanges.join(', ')}).`);
 
     if(bucket.coach){
       const matchedCoach=matchLineupPerson(bucket.coach,clubId,new Set());
@@ -7943,6 +7964,19 @@ async function evaluateAndPrepareAutoSave(item,queue,otherPendingItems=[]){
 
   const uniqueReasons=[...new Set(reasons.filter(Boolean))];
   if(uniqueReasons.length)return {ok:false,reasons:uniqueReasons};
+
+  if(pendingShirtUpdates.size){
+    const shirtErrs=[];
+    for(const u of pendingShirtUpdates.values()){
+      try{
+        const upd=await updatePlayerShirtNumber(u.playerId,u.newShirt);
+        if(!upd?.ok)shirtErrs.push(`Falha ao atualizar camisa de ${u.nome} para #${u.newShirt}: ${upd?.error||'erro inesperado'}.`);
+      }catch(e){
+        shirtErrs.push(`Falha ao atualizar camisa de ${u.nome} para #${u.newShirt}: ${e?.message||'erro de conexão'}.`);
+      }
+    }
+    if(shirtErrs.length)return {ok:false,reasons:shirtErrs};
+  }
 
   let arbitroId=prefill.arbitro_id||prefill.existingGame?.arbitro_id||null;
   if(!arbitroId&&prefill.arbitroRaw&&!refereeSchemaPending){
@@ -9303,6 +9337,31 @@ function renderGameForm(){
         renderShirtChangesPanel();
       };
     });
+  };
+  const autoApplyDetectedShirtChanges=async changes=>{
+    if(!changes?.length)return;
+    const updatedNames=[];
+    const failed=[];
+    for(const ch of changes){
+      const pl=get('jogadores',ch.playerId);
+      if(!pl||normalizeShirtVal(pl.numero_camisa)===normalizeShirtVal(ch.newShirt))continue;
+      const res=await updatePlayerShirtNumber(ch.playerId,ch.newShirt);
+      if(res?.ok){
+        updatedNames.push(`${res.row?.nome_popular||ch.nome} (#${res.newShirt})`);
+        detectedShirtChanges=detectedShirtChanges.filter(x=>x.id!==ch.id);
+        sideControllers[ch.side]?.syncLineupValidation();
+      }else{
+        failed.push(ch);
+      }
+    }
+    if(failed.length){
+      const existingIds=new Set(detectedShirtChanges.map(x=>x.id));
+      detectedShirtChanges=[...detectedShirtChanges,...failed.filter(ch=>!existingIds.has(ch.id))];
+    }
+    renderShirtChangesPanel();
+    if(updatedNames.length&&f.isConnected){
+      notify(`Camisa atualizada automaticamente: ${updatedNames.join(', ')}.`);
+    }
   };
   const openSlotShirtDialog=(side,tipo,slotIndex)=>{
     const st=lineup[side];
@@ -11201,10 +11260,9 @@ function renderGameForm(){
       ...unidentifiedLineupEntries.filter(e=>e.side!==side),
       ...res.missing
     ];
-    detectedShirtChanges=[
-      ...detectedShirtChanges.filter(e=>e.side!==side),
-      ...(res.shirtChanges||[])
-    ];
+    if(res.shirtChanges?.length){
+      autoApplyDetectedShirtChanges(res.shirtChanges);
+    }
     renderMissingLineupPanel();
     renderShirtChangesPanel();
     sideControllers[side]?.syncSubRows();
@@ -11500,10 +11558,9 @@ function renderGameForm(){
       ...unidentifiedLineupEntries.filter(e=>!sidesProcessed.includes(e.side)&&!ignoreSides.includes(e.side)),
       ...nextMissing
     ];
-    detectedShirtChanges=[
-      ...detectedShirtChanges.filter(e=>!sidesProcessed.includes(e.side)&&!ignoreSides.includes(e.side)),
-      ...nextShirtChanges
-    ];
+    if(nextShirtChanges.length){
+      autoApplyDetectedShirtChanges(nextShirtChanges);
+    }
     renderMissingLineupPanel();
     renderShirtChangesPanel();
     sidesProcessed.forEach(s=>sideControllers[s]?.syncSubRows());

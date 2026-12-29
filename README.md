@@ -90,3 +90,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 108
 - Suporte às novas colunas da colagem tabular: **Esquema tático** (`formacao_casa`/`formacao_fora`) e **Gols contra / Minutos dos gols contra** (somados automaticamente como gols contra a favor da equipe adversária, fechando o placar sem divergências).
+
+### Versão 109
+- Alterações somente no número da camisa de um jogador já identificado (ou com nome exato único no mesmo clube) são atualizadas automaticamente no cadastro (`jogadores.numero_camisa`, preservando a camisa dos jogos anteriores) sem interromper o salvamento automático em sequência.
