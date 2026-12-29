@@ -9701,7 +9701,8 @@ function renderGameForm(){
     `;
     const resolveMissingEntry=(entry,playerId,actionLabel='cadastrado e inserido na escalação',shirtOverride=null)=>{
       const pl=get('jogadores',playerId);
-      const effectiveShirt=shirtOverride??(entry.tipo!=='tecnico'?parsePasteShirtNumber(entry.camisa):null)??pl?.numero_camisa??null;
+      const parsedShirtNum=entry.tipo!=='tecnico'?sanitizeNullableInt(parsePasteShirtNumber(entry.camisa)):null;
+      const effectiveShirt=sanitizeNullableInt(shirtOverride)??parsedShirtNum??sanitizeNullableInt(pl?.numero_camisa);
       sideControllers[entry.side]?.assignSlot(entry.tipo,entry.slotIndex,playerId,entry.substituido,effectiveShirt,Number.isInteger(entry.minutos)?entry.minutos:undefined);
       if(findAssignedSlotLabel(entry.side,playerId)){
         saveLineupLink(entry,playerId);
@@ -9808,7 +9809,7 @@ function renderGameForm(){
           const pl=get('jogadores',id);
           if(!pl)return;
           const isCoach=entry.tipo==='tecnico';
-          const pastedShirt=isCoach?null:parsePasteShirtNumber(entry.camisa);
+          const pastedShirt=isCoach?null:sanitizeNullableInt(parsePasteShirtNumber(entry.camisa));
           if(pl.clube_id!==entry.clubId){
             const fromClub=pl.clube_id?name('clubes',pl.clube_id):'Sem clube';
             const toClub=name('clubes',entry.clubId);
@@ -14795,3 +14796,31 @@ function desempenho(){
   renderPerfTable();
 }
 function home(){content.innerHTML='';const active=realizedGames();let s=stats(active);metrics([['Partidas',fmt(s.jogos)],['Clubes',fmt(data.clubes.length)],['Campeonatos',fmt(data.campeonatos.length)],['Estádios',fmt(data.estadios.length)],['Público total',fmt(s.total)],['Média ocupação',s.ocupCount?pct(s.ocup):'—']]);const p=panel('<h2>Seu espaço de análise</h2><p>Cadastre campeonatos, clubes e estádios antes de registrar partidas. Os indicadores são calculados apenas com seus registros reais.</p><div class="actions"><button data-go="cadastros">Cadastrar dados</button><button class="secondary" data-go="jogos">Registrar partida</button></div>');p.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>navigate(b.dataset.go));let points=[...group(active,j=>j.data.slice(0,7))].sort(([a],[b])=>a.localeCompare(b)).map(([label,arr])=>({label:label.slice(5)+'/'+label.slice(0,4),value:stats(arr).media})).filter(pt=>pt.value!=null);chart(points,'Evolução mensal do público','media')}
+
+const APP_VERSION=115;
+(()=>{
+  let bannerShown=false;
+  let checking=false;
+  const checkUpdate=async()=>{
+    if(bannerShown||checking||document.hidden)return;
+    checking=true;
+    try{
+      const r=await fetch(`/index.html?vcheck=${Date.now()}`,{cache:'no-store'});
+      if(!r.ok)return;
+      const html=await r.text();
+      const m=html.match(/Versão\s+(\d+)/);
+      const remoteVer=m?Number(m[1]):0;
+      if(remoteVer>APP_VERSION&&!bannerShown){
+        bannerShown=true;
+        const bar=document.createElement('div');
+        bar.className='app-update-banner';
+        bar.setAttribute('role','alert');
+        bar.innerHTML=`<span>Nova versão disponível (<strong>Versão ${remoteVer}</strong>). Atualize a aba para usar as correções mais recentes.</span><button type="button" data-reload-app>Atualizar agora</button>`;
+        bar.querySelector('[data-reload-app]').onclick=()=>location.reload();
+        document.body.append(bar);
+      }
+    }catch{}finally{checking=false}
+  };
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});
+  setInterval(checkUpdate,60000);
+})();

@@ -111,3 +111,7 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 - Corrigido erro `invalid input syntax for type integer: ""` ao salvar jogos com jogador sem camisa (sanitização de inteiros nulos na origem e no envio ao Supabase).
 - Jogos já salvos são ignorados antes de montar a fila e não entram no total pendente do progresso.
 - Clicar em qualquer partida na lista de **Jogos Realizados** abre o **pop-up de detalhes da partida** (placar com escudos, estádio, árbitro, público, ocupação, gols/assistências com minutos e escalações completas com minutos jogados e técnicos).
+
+### Versão 115
+- Sanitização de `numero_camisa` estendida também à resolução manual de jogadores pendentes (`resolveMissingEntry` e vínculo manual).
+- Adicionado `_headers` (Netlify) sem cache para `index.html` e detector automático de nova versão com botão **Atualizar agora**, evitando que abas abertas continuem executando versões antigas em memória.
