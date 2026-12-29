@@ -93,3 +93,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 109
 - Alterações somente no número da camisa de um jogador já identificado (ou com nome exato único no mesmo clube) são atualizadas automaticamente no cadastro (`jogadores.numero_camisa`, preservando a camisa dos jogos anteriores) sem interromper o salvamento automático em sequência.
+
+### Versão 110
+- **Vínculo permanente de clubes** (`migration_vinculos_clubes.sql` / tabela `clube_vinculos` + cache local): quando um nome de clube colado não for reconhecido (em jogos realizados, sequência automática ou jogos futuros), é possível vinculá-lo para sempre a um clube cadastrado; ao vincular durante a sequência, o salvamento automático é retomado imediatamente e todas as importações futuras reconhecem esse nome automaticamente.

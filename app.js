@@ -2,7 +2,7 @@ import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2
 const db=createClient('https://lxggztyjninjgqftybsm.supabase.co','sb_publishable_GRAtXExUZ1pT16zp6f9n6Q_4hWuteww');
 const $=s=>document.querySelector(s), content=$('#content'), fmt=(n,d=0)=>Number(n).toLocaleString('pt-BR',{minimumFractionDigits:d,maximumFractionDigits:d}), pct=n=>fmt(n,2)+'%', esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const coreTables=['campeonatos','clubes','estadios','jogos'];
-const extendedTables=['jogadores','jogo_jogadores','jogo_gols','jogo_assistencias','jogo_gol_eventos','estadio_clubes','jogador_vinculos','arbitros'];
+const extendedTables=['jogadores','jogo_jogadores','jogo_gols','jogo_assistencias','jogo_gol_eventos','estadio_clubes','jogador_vinculos','clube_vinculos','arbitros'];
 const futureTables=['campeonato_fases','jogos_futuros'];
 const tables=[...coreTables,...extendedTables,...futureTables];
 const CAMP_FORMATS=[{value:'mata_mata',label:'Mata-mata'},{value:'pontos_corridos',label:'Pontos corridos'},{value:'misto',label:'Misto'}];
@@ -2349,6 +2349,7 @@ async function fetchTableFast(t){
     if(error){
       if((t==='jogo_assistencias'||t==='jogo_gol_eventos')&&isMissingTableError(error)){assistSchemaPending=true;return []}
       if(t==='arbitros'&&isMissingTableError(error)){refereeSchemaPending=true;return []}
+      if(t==='clube_vinculos'&&isMissingTableError(error)){return []}
       if(extendedTables.includes(t)&&isMissingTableError(error)){schemaPending=true;return []}
       if(futureTables.includes(t)&&isMissingTableError(error)){futureSchemaPending=true;return []}
       if(sel!=='*'&&isMissingColumnError(error)){sel='*';continue}
@@ -3145,6 +3146,47 @@ function clubAcronym(nameStr){
   if(toks.length<2||toks.length>6)return '';
   return toks.map(t=>t[0]).join('');
 }
+function clubAliasesStorageKey(){return 'jg-club-aliases:'+(user?.id||'anon')}
+function readClubAliases(){
+  const out={};
+  try{
+    const raw=JSON.parse(localStorage.getItem(clubAliasesStorageKey())||'{}');
+    if(raw&&typeof raw==='object'&&!Array.isArray(raw))Object.assign(out,raw);
+  }catch{}
+  for(const row of (data.clube_vinculos||[])){
+    if(row?.chave&&row?.clube_id)out[row.chave]=row.clube_id;
+  }
+  return out;
+}
+async function saveClubAlias(rawName,clubId){
+  const key=normalizePlayerKey(rawName);
+  if(!key||!clubId)return {ok:false,key:''};
+  const aliases={};
+  try{
+    const raw=JSON.parse(localStorage.getItem(clubAliasesStorageKey())||'{}');
+    if(raw&&typeof raw==='object'&&!Array.isArray(raw))Object.assign(aliases,raw);
+  }catch{}
+  aliases[key]=clubId;
+  try{localStorage.setItem(clubAliasesStorageKey(),JSON.stringify(aliases))}catch{}
+  const existing=(data.clube_vinculos||[]).find(r=>r.chave===key);
+  if(existing?.clube_id===clubId)return {ok:true,unchanged:true,key};
+  const optimistic={id:existing?.id||`temp-clink-${++optimisticSeq}`,chave:key,clube_id:clubId};
+  data.clube_vinculos=[...(data.clube_vinculos||[]).filter(r=>r.chave!==key),optimistic];
+  scheduleCachePersist(['clube_vinculos']);
+  try{
+    const {data:saved,error}=await db.from('clube_vinculos').upsert([{chave:key,clube_id:clubId}],{onConflict:'chave'}).select('*');
+    if(!error&&saved?.length){
+      const keys=new Set(saved.map(r=>r.chave));
+      data.clube_vinculos=[...(data.clube_vinculos||[]).filter(r=>!keys.has(r.chave)),...saved];
+      scheduleCachePersist(['clube_vinculos']);
+    }else if(error&&!isMissingTableError(error)){
+      console.warn('Falha ao salvar vínculo permanente de clube no Supabase:',error);
+    }
+  }catch(err){
+    console.warn('Falha ao salvar vínculo permanente de clube:',err);
+  }
+  return {ok:true,unchanged:false,key};
+}
 function matchClubByPastedName(clubName,clubList,opts={}){
   const key=normalizePlayerKey(clubName);
   if(!key||!clubList.length)return null;
@@ -3154,6 +3196,15 @@ function matchClubByPastedName(clubName,clubList,opts={}){
   const isStrictCampRegion=Boolean(camp&&campCountryNorm&&!WORLD_REGIONS.has(campCountryNorm));
   const pool=countryFiltered.length?countryFiltered:(isStrictCampRegion?[]:clubList);
   if(!pool.length)return null;
+  const savedAliasId=opts?.aliases?.[key]||readClubAliases()[key];
+  if(savedAliasId){
+    const byAliasPool=pool.find(c=>c.id===savedAliasId);
+    if(byAliasPool)return byAliasPool;
+    if(!isStrictCampRegion){
+      const byAliasAll=clubList.find(c=>c.id===savedAliasId);
+      if(byAliasAll)return byAliasAll;
+    }
+  }
   const hintCountry=extractClubCountryHint(clubName);
   const disambiguate=cands=>{
     if(!cands.length)return null;
@@ -7186,10 +7237,11 @@ function findPrevUnsavedGameIndex(q,fromIndex){
   return -1;
 }
 function matchBatchClubName(rawNames,preferredPool,allPool,aliases,opts={}){
+  const savedAliases=readClubAliases();
   for(const raw of rawNames){
     const key=normalizePlayerKey(raw);
     if(!key)continue;
-    const aliasId=aliases?.[key];
+    const aliasId=aliases?.[key]||savedAliases[key];
     if(aliasId){
       const fromPref=preferredPool.find(c=>c.id===aliasId);
       if(fromPref)return fromPref;
@@ -7645,8 +7697,10 @@ function inferBatchDefaultCampId(games,defaultCampId=''){
   const sample=games.slice(0,30);
   const votes=new Map();
   let defaultHits=0, otherHits=0;
+  const savedClubAliases=readClubAliases();
+  const savedStadiumAliases=readStadiumAliases();
   for(const g of sample){
-    const probe=resolveBatchGamePrefill(g,{lastCampId:defaultCampId||'',lastRodada:'',clubAliases:{},stadiumAliases:{}});
+    const probe=resolveBatchGamePrefill(g,{lastCampId:defaultCampId||'',lastRodada:'',clubAliases:savedClubAliases,stadiumAliases:savedStadiumAliases});
     if(probe.campeonato_id){
       votes.set(probe.campeonato_id,(votes.get(probe.campeonato_id)||0)+1);
       if(probe.campeonato_id===defaultCampId)defaultHits++;
@@ -7665,7 +7719,7 @@ function filterPendingBatchGames(games,{defaultCampId='',defaultRodada=''}={}){
   const probeQueue={
     lastCampId:effectiveDefaultCampId||'',
     lastRodada:defaultRodada||'',
-    clubAliases:{},
+    clubAliases:readClubAliases(),
     stadiumAliases:readStadiumAliases(),
     claimedFutureIds:new Set()
   };
@@ -8167,7 +8221,7 @@ async function startLineupBatch(games,{defaultCampId='',defaultRodada='',returnT
     lastRodada:defaultRodada||'',
     lastSavedItemId:null,
     lastSavedGameId:null,
-    clubAliases:{},
+    clubAliases:readClubAliases(),
     stadiumAliases:readStadiumAliases(),
     returnToTab:returnToTab||'realizados',
     singleMode:Boolean(singleMode)
@@ -8649,6 +8703,7 @@ function renderFutureGamesTab(){
       bindCombo(stagingSlot,`future_link_${idx}`,candidateClubs,clubId=>{
         if(!clubId)return;
         futureStaging.manualLinks[u.key]=clubId;
+        saveClubAlias(u.rawName,clubId);
         renderStaging();
       },allowUnregistered,{includeAll:false,autoSelectOnBlur:!allowUnregistered});
     });
@@ -9136,6 +9191,7 @@ function renderGameForm(){
   const lineupImportMarkup=isBatchMode
     ? `<div class="panel lineup-import-panel lineup-import-panel-compact">
         <div class="lineup-import-status" data-lineup-status hidden></div>
+        <div class="lineup-missing-panel" data-lineup-club-links hidden></div>
         <div class="lineup-missing-panel" data-lineup-missing hidden></div>
         <div class="lineup-shirt-changes-panel" data-lineup-shirt-changes hidden></div>
         <details class="lineup-reimport-details">
@@ -9156,6 +9212,7 @@ function renderGameForm(){
         </div>
         ${pasteBoxMarkup}
         <div class="lineup-import-status" data-lineup-status hidden></div>
+        <div class="lineup-missing-panel" data-lineup-club-links hidden></div>
         <div class="lineup-missing-panel" data-lineup-missing hidden></div>
         <div class="lineup-shirt-changes-panel" data-lineup-shirt-changes hidden></div>
       </div>`;
@@ -9263,8 +9320,11 @@ function renderGameForm(){
   const lineupPasteEl=form.querySelector('[data-lineup-paste]');
   const lineupProcessBtn=form.querySelector('[data-process-lineup]');
   const lineupStatusEl=form.querySelector('[data-lineup-status]');
+  const lineupClubLinksEl=form.querySelector('[data-lineup-club-links]');
   const lineupMissingEl=form.querySelector('[data-lineup-missing]');
   const lineupShirtChangesEl=form.querySelector('[data-lineup-shirt-changes]');
+  let pendingSinglePastedClubs={casa:'',fora:''};
+  let renderMissingClubLinksPanel=()=>{};
   const saveBlockHintEl=form.querySelector('[data-missing-save-hint]');
   const getSlotShirtForPlayer=(side,playerId)=>{
     if(!playerId)return null;
@@ -10937,6 +10997,7 @@ function renderGameForm(){
     syncIgnoredPanels();
     syncStadiumMode();
     if(isBatchMode)updateBatchLineupStatusSummary();
+    renderMissingClubLinksPanel();
     preview();
     checkPositionConflictsUI();
   }
@@ -11009,14 +11070,31 @@ function renderGameForm(){
   }
   const scope=()=>({camp:campCombo.hidden.value,round:f.elements.namedItem('rodada').value,day:f.elements.namedItem('data').value});
   const clubChoices=opponent=>{const {camp,round,day}=scope();return gameClubOptions(camp,opponent,round,day,activeEditId)};
-  const rememberBatchClubAlias=(side,clubId)=>{
-    if(!isBatchMode||!clubId)return;
-    const rawList=side==='casa'
-      ? [activeBatchItem.casaRaw,batchParsedSides.casa?.clubName]
-      : [activeBatchItem.foraRaw,batchParsedSides.fora?.clubName];
+  const rememberBatchClubAlias=(side,clubId,{silent=false}={})=>{
+    if(!clubId)return;
+    const rawList=isBatchMode
+      ?(side==='casa'
+        ? [activeBatchItem.casaRaw,batchParsedSides.casa?.clubName]
+        : [activeBatchItem.foraRaw,batchParsedSides.fora?.clubName])
+      :[pendingSinglePastedClubs[side]];
+    const clubLabel=name('clubes',clubId);
+    const clubKey=normalizePlayerKey(clubLabel);
+    const savedNames=[];
     for(const raw of rawList){
-      const key=normalizePlayerKey(raw);
-      if(key)activeBatch.clubAliases[key]=clubId;
+      const trimmed=String(raw||'').trim();
+      const key=normalizePlayerKey(trimmed);
+      if(!key)continue;
+      if(isBatchMode){
+        if(!activeBatch.clubAliases)activeBatch.clubAliases={};
+        activeBatch.clubAliases[key]=clubId;
+      }
+      if(key!==clubKey){
+        saveClubAlias(trimmed,clubId);
+        if(!savedNames.some(s=>normalizePlayerKey(s)===key))savedNames.push(trimmed);
+      }
+    }
+    if(savedNames.length&&!silent){
+      notify(`Vínculo salvo para sempre: "${savedNames[0]}" → ${clubLabel}.`);
     }
   };
   const homeCombo=bindCombo(form,'casa_id',()=>clubChoices(awayCombo.hidden.value),id=>{
@@ -11026,32 +11104,42 @@ function renderGameForm(){
     syncIgnoredPanels();
     syncStadiumMode();
     autoStadium(id);
-    if(isBatchMode&&id){rememberBatchClubAlias('casa',id);tryApplyBatchSide('casa')}
+    if(id){
+      rememberBatchClubAlias('casa',id);
+      pendingSinglePastedClubs.casa='';
+      if(isBatchMode)tryApplyBatchSide('casa');
+    }
     if(!isBatchMode)selectOnlyAway();
     if(isBatchMode)updateBatchLineupStatusSummary();
+    renderMissingClubLinksPanel();
     preview();
     checkPositionConflictsUI();
   },false,{
     allowFreeText:currentCampAllowsUnregistered,
     freeTextHint:txt=>`Clube sem cadastro · será usado "${txt}"`,
-    onTextChange:()=>{syncIgnoredPanels();syncStadiumMode();if(isBatchMode)updateBatchLineupStatusSummary();preview();checkPositionConflictsUI()},
+    onTextChange:()=>{syncIgnoredPanels();syncStadiumMode();if(isBatchMode)updateBatchLineupStatusSummary();renderMissingClubLinksPanel();preview();checkPositionConflictsUI()},
     advance:()=>f.elements.namedItem('gols_casa').focus(),
-    onClear:()=>{batchAppliedSides.casa=false;if(!activePastedStadiumRaw&&!isFreeStadiumAllowed())stadium.clear(false);if(automaticAway){awayCombo.clear(false);automaticAway=false;}awayCombo.validateSelection();sideControllers.casa.setClub('');sideControllers.fora.setClub(awayCombo.hidden.value);syncIgnoredPanels();syncStadiumMode();if(isBatchMode)updateBatchLineupStatusSummary();preview();checkPositionConflictsUI()}
+    onClear:()=>{batchAppliedSides.casa=false;if(!activePastedStadiumRaw&&!isFreeStadiumAllowed())stadium.clear(false);if(automaticAway){awayCombo.clear(false);automaticAway=false;}awayCombo.validateSelection();sideControllers.casa.setClub('');sideControllers.fora.setClub(awayCombo.hidden.value);syncIgnoredPanels();syncStadiumMode();if(isBatchMode)updateBatchLineupStatusSummary();renderMissingClubLinksPanel();preview();checkPositionConflictsUI()}
   });
   const awayCombo=bindCombo(form,'fora_id',()=>clubChoices(homeCombo.hidden.value),id=>{
     batchAppliedSides.fora=false;
     automaticAway=false;
     homeCombo.validateSelection();
     sideControllers.fora.setClub(id);
-    if(isBatchMode&&id){rememberBatchClubAlias('fora',id);tryApplyBatchSide('fora')}
+    if(id){
+      rememberBatchClubAlias('fora',id);
+      pendingSinglePastedClubs.fora='';
+      if(isBatchMode)tryApplyBatchSide('fora');
+    }
     syncIgnoredPanels();
     if(isBatchMode)updateBatchLineupStatusSummary();
+    renderMissingClubLinksPanel();
     preview();
     checkPositionConflictsUI();
   },false,{
     allowFreeText:currentCampAllowsUnregistered,
     freeTextHint:txt=>`Clube sem cadastro · será usado "${txt}"`,
-    onTextChange:()=>{syncIgnoredPanels();if(isBatchMode)updateBatchLineupStatusSummary();preview();checkPositionConflictsUI()},
+    onTextChange:()=>{syncIgnoredPanels();if(isBatchMode)updateBatchLineupStatusSummary();renderMissingClubLinksPanel();preview();checkPositionConflictsUI()},
     advance:()=>{
       if(isFreeStadiumAllowed()){
         if(!stadium.hidden.value&&!stadium.input.value.trim()&&!activePastedStadiumRaw&&homeCombo.hidden.value)autoStadium(homeCombo.hidden.value);
@@ -11271,6 +11359,143 @@ function renderGameForm(){
     updateBatchLineupStatusSummary(integrity.warnings);
   };
 
+  renderMissingClubLinksPanel=()=>{
+    if(!lineupClubLinksEl)return;
+    const entries=[];
+    const campIdCur=campCombo?.hidden.value||'';
+    const campObjCur=campIdCur?get('campeonatos',campIdCur):null;
+    const campClubsCur=campIdCur?matchClubOptions(campIdCur):[];
+    const allClubsCur=options('clubes');
+    const clubPickerOptions=()=>{
+      if(!campClubsCur.length)return allClubsCur;
+      const inCampIds=new Set(campClubsCur.map(c=>c.id));
+      return [...campClubsCur,...allClubsCur.filter(c=>!inCampIds.has(c.id))];
+    };
+    const pushIfMissing=(side,rawPrimary,rawSecondary)=>{
+      const comboRef=side==='casa'?homeCombo:awayCombo;
+      const rawName=String(rawPrimary||rawSecondary||'').trim();
+      if(!rawName||comboRef.hidden.value)return;
+      entries.push({
+        side,
+        label:side==='casa'?'Mandante':'Visitante',
+        rawName,
+        rawList:[rawPrimary,rawSecondary].map(v=>String(v||'').trim()).filter(Boolean)
+      });
+    };
+    if(isBatchMode&&activeBatchItem){
+      pushIfMissing('casa',activeBatchItem.casaRaw,batchParsedSides.casa?.clubName);
+      pushIfMissing('fora',activeBatchItem.foraRaw,batchParsedSides.fora?.clubName);
+    }else{
+      pushIfMissing('casa',pendingSinglePastedClubs.casa,'');
+      pushIfMissing('fora',pendingSinglePastedClubs.fora,'');
+    }
+    if(!entries.length){
+      lineupClubLinksEl.hidden=true;
+      lineupClubLinksEl.innerHTML='';
+      return;
+    }
+    const pickerList=clubPickerOptions();
+    lineupClubLinksEl.hidden=false;
+    lineupClubLinksEl.innerHTML=`
+      <div class="lineup-missing-head">
+        <strong>${entries.length===1?'Clube não identificado — vincule para sempre':`${entries.length} clubes não identificados — vincule para sempre`}</strong>
+        <span>Selecione o clube cadastrado correspondente. O vínculo fica salvo permanentemente no banco de dados e será usado automaticamente em todas as próximas importações.</span>
+      </div>
+      <div class="lineup-missing-list">
+        ${entries.map((it,idx)=>`
+          <div class="lineup-missing-item">
+            <div class="lineup-missing-row">
+              <div class="lineup-missing-info">
+                <span class="lineup-missing-tag">${esc(it.label)}</span>
+                <span class="lineup-missing-name"><strong>${esc(it.rawName)}</strong>${campObjCur?` <small class="missing-hint">(${esc(campObjCur.nome)})</small>`:''}</span>
+              </div>
+              <div class="lineup-missing-actions" style="flex:1;min-width:260px;justify-content:flex-end">
+                <div style="min-width:220px;flex:1;max-width:340px">${comboBox(`club_perm_link_${idx}`,pickerList,'',true,'Selecione o clube cadastrado…')}</div>
+                <button type="button" data-save-club-link="${idx}">Vincular para sempre</button>
+              </div>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+    entries.forEach((it,idx)=>{
+      let chosenClubId='';
+      bindCombo(lineupClubLinksEl,`club_perm_link_${idx}`,pickerList,id=>{
+        chosenClubId=id||'';
+      },true,{includeAll:false,autoSelectOnBlur:true});
+      const btn=lineupClubLinksEl.querySelector(`[data-save-club-link="${idx}"]`);
+      if(!btn)return;
+      btn.onclick=async()=>{
+        if(!chosenClubId){
+          notify(`Selecione o clube cadastrado para vincular a "${it.rawName}".`,true);
+          lineupClubLinksEl.querySelector(`[data-key="club_perm_link_${idx}"] input[type="text"]`)?.focus();
+          return;
+        }
+        btn.disabled=true;
+        btn.textContent='Vinculando…';
+        for(const raw of it.rawList){
+          await saveClubAlias(raw,chosenClubId);
+          if(isBatchMode){
+            if(!activeBatch.clubAliases)activeBatch.clubAliases={};
+            const k=normalizePlayerKey(raw);
+            if(k)activeBatch.clubAliases[k]=chosenClubId;
+          }
+        }
+        const clubLabel=name('clubes',chosenClubId);
+        if(isBatchMode&&activeBatch){
+          // Se era a única divergência pendente, retoma o salvamento automático imediatamente!
+          const {autoSavedCount,remainingPending,stoppedAtIndex,lastSummary}=await runAutoSavePassOnBatchQueue(activeBatch,{
+            startIndex:activeBatch.index,
+            stopOnDivergence:true
+          });
+          if(remainingPending===0){
+            const wasSingle=Boolean(activeBatch.singleMode);
+            const targetTab=activeBatch.returnToTab||'realizados';
+            lineupBatchQueue=null;
+            edit=null;image=null;pendingFuturePrefill=null;
+            returnToGameFormAfterEdit=false;editingBatchItemIndex=null;
+            if(wasSingle){
+              jogosView='form';
+              render();
+              notify(`Clube vinculado para sempre ("${it.rawName}" → ${clubLabel}) e partida salva automaticamente: ${lastSummary}!`);
+            }else{
+              lastInsertedGame=null;
+              jogosView='list';
+              jogosTab=targetTab;
+              if(targetTab==='realizados')jogosAutoRound=true;
+              render();
+              notify(`Clube vinculado para sempre ("${it.rawName}" → ${clubLabel})! ${autoSavedCount} ${autoSavedCount===1?'jogo salvo':'jogos salvos'} automaticamente — sequência concluída.`);
+            }
+            window.scrollTo({top:0,behavior:'smooth'});
+            return;
+          }
+          const nextIdx=stoppedAtIndex>=0?stoppedAtIndex:findNextUnsavedGameIndex(activeBatch,activeBatch.index);
+          if(nextIdx>=0)activeBatch.index=nextIdx;
+          jogosView='form';
+          render();
+          const cur=activeBatch.items[activeBatch.index];
+          const autoExtra=autoSavedCount?` · ${autoSavedCount} ${autoSavedCount===1?'jogo salvo':'jogos salvos'} automaticamente`:'';
+          notify(`Clube vinculado para sempre: "${it.rawName}" → ${clubLabel}${autoExtra}. Revisar: ${cur?.casaRaw||'Casa'} x ${cur?.foraRaw||'Fora'}.`,Boolean(cur?.divergenceReasons?.length));
+          window.scrollTo({top:0,behavior:'smooth'});
+          return;
+        }
+        // Modo jogo único: aplica o clube e reprocessa a colagem se houver texto
+        const targetCombo=it.side==='casa'?homeCombo:awayCombo;
+        const otherId=it.side==='casa'?awayCombo.hidden.value:homeCombo.hidden.value;
+        const opt=clubChoices(otherId).find(c=>c.id===chosenClubId)||allClubsCur.find(c=>c.id===chosenClubId);
+        pendingSinglePastedClubs[it.side]='';
+        if(opt){
+          targetCombo.choose(opt,false);
+          sideControllers[it.side].setClub(chosenClubId);
+          if(it.side==='casa')autoStadium(chosenClubId);
+        }
+        renderMissingClubLinksPanel();
+        preview();
+        notify(`Clube vinculado para sempre: "${it.rawName}" → ${clubLabel}.`);
+        if(lineupPasteEl.value.trim())processLineupPaste();
+      };
+    });
+  };
   if(isBatchMode){
     const initialIgnored=getBatchIgnoredSides();
     const batchIntegrity=validatePastedLineupIntegrity(activeBatchItem.parsed,{casa:'',fora:''},{ignoreSides:initialIgnored});
@@ -11281,6 +11506,7 @@ function renderGameForm(){
       if(awayCombo.hidden.value&&sideRequiresLineup(campCombo?.hidden.value,awayCombo.hidden.value))tryApplyBatchSide('fora');
       updateBatchLineupStatusSummary(batchIntegrity.warnings);
     }
+    renderMissingClubLinksPanel();
     setTimeout(()=>{
       if(!f.isConnected)return;
       const gcInput=f.elements.namedItem('gols_casa');
@@ -11470,7 +11696,9 @@ function renderGameForm(){
       if(!casaReg&&!foraReg){
         const casaHint=singleGame.casaRaw||sides.casa.clubName||'Casa';
         const foraHint=singleGame.foraRaw||sides.fora.clubName||'Fora';
-        setLineupStatus(`Nenhum dos clubes (${casaHint} ou ${foraHint}) foi encontrado no cadastro. Selecione ao menos um clube cadastrado antes de processar a escalação.`,true);
+        pendingSinglePastedClubs={casa:singleGame.casaRaw||sides.casa.clubName||'',fora:singleGame.foraRaw||sides.fora.clubName||''};
+        renderMissingClubLinksPanel();
+        setLineupStatus(`Nenhum dos clubes (${casaHint} ou ${foraHint}) foi encontrado no cadastro. Vincule abaixo para salvar permanentemente ou selecione ao menos um clube cadastrado.`,true);
         homeCombo.input.focus();
         return;
       }
@@ -11490,16 +11718,22 @@ function renderGameForm(){
       }
     }else{
       if(hasCasa&&!homeCombo.hidden.value){
-        setLineupStatus(`Selecione o clube mandante (${singleGame.casaRaw||sides.casa.clubName||'Casa'}) antes de processar a escalação.`,true);
+        pendingSinglePastedClubs={casa:singleGame.casaRaw||sides.casa.clubName||'',fora:!awayCombo.hidden.value?(singleGame.foraRaw||sides.fora.clubName||''):''};
+        renderMissingClubLinksPanel();
+        setLineupStatus(`Clube mandante (${singleGame.casaRaw||sides.casa.clubName||'Casa'}) não encontrado. Vincule abaixo para salvar permanentemente.`,true);
         homeCombo.input.focus();
         return;
       }
       if(hasFora&&!awayCombo.hidden.value){
-        setLineupStatus(`Selecione o clube visitante (${singleGame.foraRaw||sides.fora.clubName||'Fora'}) antes de processar a escalação.`,true);
+        pendingSinglePastedClubs={casa:'',fora:singleGame.foraRaw||sides.fora.clubName||''};
+        renderMissingClubLinksPanel();
+        setLineupStatus(`Clube visitante (${singleGame.foraRaw||sides.fora.clubName||'Fora'}) não encontrado. Vincule abaixo para salvar permanentemente.`,true);
         awayCombo.input.focus();
         return;
       }
     }
+    pendingSinglePastedClubs={casa:'',fora:''};
+    renderMissingClubLinksPanel();
     syncStadiumMode();
     if(singleGame.estadioRaw){
       activePastedStadiumRaw=singleGame.estadioRaw.trim();
