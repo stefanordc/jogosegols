@@ -587,4 +587,58 @@ input[type=checkbox]{width:16px;height:16px;min-height:0;padding:0;margin:0;acce
 .batch-save-log-tag{font-size:11px;color:var(--muted);white-space:nowrap;flex-shrink:0}
 .batch-save-log-item.is-saved .batch-save-log-tag{color:var(--accent)}
 .batch-save-log-item.is-divergence .batch-save-log-tag{color:var(--danger)}
+tr.game-row-clickable{cursor:pointer;transition:background-color .12s ease}
+tr.game-row-clickable:hover td{background:var(--surface2)}
+.game-detail-dialog{width:min(940px,96vw);max-height:90vh;overflow:auto;padding:24px}
+.game-detail-dialog[open]{display:grid;gap:16px}
+.gd-header{align-items:center}
+.gd-eyebrow{font-size:11.5px;color:var(--muted);font-weight:600;letter-spacing:.3px;margin-bottom:4px}
+.gd-title{margin:0;font-size:18px}
+.gd-scoreboard{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:16px;padding:16px 18px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.gd-score-team{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:700;color:var(--text);min-width:0}
+.gd-score-team.is-home{justify-content:flex-end;text-align:right}
+.gd-score-team.is-away{justify-content:flex-start;text-align:left}
+.gd-score-team span{overflow:hidden;text-overflow:ellipsis}
+.gd-score-crest{width:34px;height:34px;object-fit:contain;flex-shrink:0}
+.gd-score-box{display:inline-flex;align-items:center;gap:8px;padding:6px 16px;border-radius:10px;background:var(--surface2);border:1px solid var(--line);font-variant-numeric:tabular-nums}
+.gd-score-box strong{font-size:24px;color:var(--accent);line-height:1}
+.gd-score-box span{font-size:15px;color:var(--muted)}
+.gd-meta-bar{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:12.5px;color:var(--muted);padding:0 2px}
+.gd-meta-bar strong{color:var(--text)}
+.gd-goals-panel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.gd-goals-col{display:grid;gap:6px;align-content:start}
+.gd-goal-item{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text);flex-wrap:wrap}
+.gd-goal-item.is-own .gd-goal-scorer{color:var(--danger)}
+.gd-goal-min{font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums;min-width:26px}
+.gd-goal-scorer{font-weight:600}
+.gd-goal-assist{font-size:12px;color:var(--muted)}
+.gd-goal-empty{color:var(--muted);font-size:12.5px}
+.gd-lineups-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+.gd-team-card{border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:14px;display:grid;gap:10px;min-width:0}
+.gd-team-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.gd-team-id{display:flex;align-items:center;gap:8px;font-size:14.5px;color:var(--text)}
+.gd-team-crest{width:24px;height:24px;object-fit:contain;flex-shrink:0}
+.gd-team-tags{display:flex;gap:6px;flex-wrap:wrap}
+.gd-pill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:650;background:var(--surface2);color:var(--muted);border:1px solid var(--line)}
+.gd-group-title{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.9px;color:var(--muted);margin-top:4px}
+.gd-player-list{display:grid;gap:6px}
+.gd-player-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 6px;border-radius:8px;background:var(--surface)}
+.gd-player-left{display:flex;align-items:center;gap:8px;min-width:0}
+.gd-player-left .lineup-avatar{width:26px;height:26px;flex-shrink:0}
+.gd-player-left .lineup-shirt{min-width:30px;height:22px;font-size:11px;padding:0 4px}
+.gd-player-name{font-size:13px;color:var(--text);font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gd-player-right{display:flex;align-items:center;gap:5px;flex-shrink:0}
+.gd-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;font-size:11px;font-weight:700}
+.gd-badge.is-goal{background:rgba(119,215,176,.18);color:var(--accent)}
+.gd-badge.is-assist{background:rgba(128,160,255,.16);color:#93c5fd}
+:root[data-theme=light] .gd-badge.is-assist{color:#1d4ed8}
+.gd-badge.is-in{background:rgba(119,215,176,.14);color:var(--accent)}
+.gd-badge.is-out{background:rgba(243,175,117,.16);color:var(--danger)}
+.gd-min{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:26px;text-align:right}
+.gd-coach-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:10px;border-top:1px solid var(--line)}
+.gd-coach-name{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--text)}
+.gd-coach-name .lineup-avatar{width:24px;height:24px}
+.gd-empty-lineup{font-size:12.5px;color:var(--muted);padding:8px 0}
+.gd-footer{justify-content:flex-end;margin-top:4px}
+@media(max-width:720px){.gd-scoreboard{grid-template-columns:1fr;text-align:center;gap:10px}.gd-score-team.is-home,.gd-score-team.is-away{justify-content:center;text-align:center}.gd-score-box{justify-self:center}.gd-goals-panel,.gd-lineups-grid{grid-template-columns:1fr}}
 @media(max-width:600px){.overdue-item{flex-direction:column;align-items:stretch}.overdue-item-actions{justify-content:flex-end}.batch-save-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}

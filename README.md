@@ -106,3 +106,8 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 113
 - Adicionada **tela de progressão em tempo real** (overlay de loading com barra de progresso, partida atual, contadores de salvos, confirmados no Supabase, ignorados e restantes, além do histórico ao vivo dos últimos jogos processados) durante todo o salvamento automático em sequência.
+
+### Versão 114
+- Corrigido erro `invalid input syntax for type integer: ""` ao salvar jogos com jogador sem camisa (sanitização de inteiros nulos na origem e no envio ao Supabase).
+- Jogos já salvos são ignorados antes de montar a fila e não entram no total pendente do progresso.
+- Clicar em qualquer partida na lista de **Jogos Realizados** abre o **pop-up de detalhes da partida** (placar com escudos, estádio, árbitro, público, ocupação, gols/assistências com minutos e escalações completas com minutos jogados e técnicos).
