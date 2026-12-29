@@ -814,38 +814,27 @@ function storeLastBulkPlayerPaste(val){
     else sessionStorage.removeItem(bulkPasteStorageKey());
   }catch{}
 }
-function findDuplicatePlayerInClub({nome_completo,data_nascimento,clube_id},excludeId=null){
+function findDuplicatePlayerInClub({nome_completo,data_nascimento,externalId,tipo},excludeId=null){
+  const extKey=externalId?externalPlayerLinkKey(externalId,tipo||'titular'):'';
+  if(extKey){
+    const link=(data.jogador_vinculos||[]).find(r=>r.chave===extKey);
+    if(link?.jogador_id&&link.jogador_id!==excludeId){
+      const linkedPlayer=get('jogadores',link.jogador_id);
+      if(linkedPlayer)return linkedPlayer;
+    }
+  }
   const fullName=normalizeText(nome_completo).replace(/\s+/g,' ');
   const dob=String(data_nascimento??'').trim();
-  if(!clube_id||!fullName||!dob)return null;
+  if(!fullName||!dob)return null;
   return data.jogadores.find(p=>
     p.id!==excludeId&&
-    p.clube_id===clube_id&&
     normalizeText(p.nome_completo).replace(/\s+/g,' ')===fullName&&
     String(p.data_nascimento??'').trim()===dob
   )||null;
 }
-function findDuplicateLineupKeyInClub({nome_popular,numero_camisa,posicao,clube_id},excludeId=null){
-  const nameKey=normalizeExactPopularName(nome_popular);
-  if(!clube_id||!nameKey)return null;
-  const isCoach=posicao==='Técnico';
-  if(isCoach){
-    return data.jogadores.find(p=>
-      p.id!==excludeId&&
-      p.clube_id===clube_id&&
-      p.posicao==='Técnico'&&
-      normalizeExactPopularName(p.nome_popular)===nameKey
-    )||null;
-  }
-  const shirt=normalizeShirtVal(numero_camisa);
-  if(!shirt)return null;
-  return data.jogadores.find(p=>
-    p.id!==excludeId&&
-    p.clube_id===clube_id&&
-    p.posicao!=='Técnico'&&
-    normalizeShirtVal(p.numero_camisa)===shirt&&
-    normalizeExactPopularName(p.nome_popular)===nameKey
-  )||null;
+function findDuplicateLineupKeyInClub(){
+  // Numeração de camisa ignorada: identificação e deduplicação usam ID, nome completo e data de nascimento.
+  return null;
 }
 function findSameShirtPlayersInClub(clubeId,numeroCamisa,excludeId=null){
   const shirt=normalizeShirtVal(numeroCamisa);
@@ -987,8 +976,8 @@ function bindQuickPlayerPaste(form,{multi=false,isPosPinned=()=>false,getPinnedP
       const currentClubId=form.elements.namedItem('clube_id')?.value||'';
       const hasClub=Boolean(currentClubId&&get('clubes',currentClubId));
       const currentPos=isPosPinned()?(getPinnedPos()||posEl?.value||''):(posEl?.value||'');
-      const dup=hasClub?findDuplicatePlayerInClub({nome_completo:values.nome_completo,data_nascimento:values.data_nascimento,clube_id:currentClubId}):null;
-      const dupLineupKey=hasClub?findDuplicateLineupKeyInClub({nome_popular:values.nome_popular,numero_camisa:values.numero_camisa,posicao:currentPos,clube_id:currentClubId}):null;
+      const dup=findDuplicatePlayerInClub({nome_completo:values.nome_completo,data_nascimento:values.data_nascimento});
+      const dupLineupKey=null;
       const missingName=!values.nome_popular;
       const needsPosition=!currentPos||!PLAYER_POSITIONS.includes(currentPos);
       const valorDigits=String(values.valor_mercado??'').replace(/\./g,'');
@@ -1059,7 +1048,8 @@ function bindQuickPlayerPaste(form,{multi=false,isPosPinned=()=>false,getPinnedP
       const leadPrefix=autoPrefix||prefix;
       const head=leadPrefix&&queueLabel?`${leadPrefix}${queueLabel}`:queueLabel||leadPrefix.trim();
       if(ev.dup){
-        message(`${head?head+': ':''}"${ev.dup.nome_completo}" (${date(ev.dup.data_nascimento)}) já está cadastrado no clube ${name('clubes',ev.currentClubId)}.${queueInfo?' Clique em "Pular" para avançar.':''}`,true);
+        const dupClub=ev.dup.clube_id?name('clubes',ev.dup.clube_id):'Sem clube';
+        message(`${head?head+': ':''}"${ev.dup.nome_completo||ev.dup.nome_popular}"${ev.dup.data_nascimento?` (${date(ev.dup.data_nascimento)})`:''} já está cadastrado (${dupClub}).${queueInfo?' Clique em "Pular" para avançar.':''}`,true);
         return ev;
       }
       if(ev.dupLineupKey){
@@ -1391,7 +1381,8 @@ function retryBgPlayerSave(errId){
   renderBgErrors();
   const dup=findDuplicatePlayerInClub(err.payload);
   if(dup){
-    notify(`O jogador "${dup.nome_completo}" (${date(dup.data_nascimento)}) já está cadastrado no clube ${name('clubes',err.payload.clube_id)}.`,true);
+    const dupClub=dup.clube_id?name('clubes',dup.clube_id):'Sem clube';
+    notify(`O jogador "${dup.nome_completo||dup.nome_popular}"${dup.data_nascimento?` (${date(dup.data_nascimento)})`:''} já está cadastrado (${dupClub}).`,true);
     return;
   }
   const dupKey=findDuplicateLineupKeyInClub(err.payload);
@@ -3961,25 +3952,31 @@ function buildPlayerMatchInfo(pool){
   return pool.map(p=>({
     p,
     pk:normalizeExactPopularName(p.nome_popular),
-    ps:normalizeShirtVal(p.numero_camisa)
+    fk:normalizeExactPopularName(p.nome_completo)
   }));
+}
+function hasConflictingPlayerLink(playerId,entry,links){
+  if(!playerId||!entry||!links?.length)return false;
+  const tm=transfermarktLinkKey(entry.url);
+  if(tm&&links.some(r=>r.jogador_id===playerId&&r.chave.startsWith('tm:')&&r.chave!==tm))return true;
+  const ext=externalPlayerLinkKey(entry.externalId,entry.tipo);
+  if(ext&&links.some(r=>r.jogador_id===playerId&&r.chave.startsWith('ext:')&&r.chave!==ext))return true;
+  return false;
 }
 function matchStrictLineupEntry(entry,info){
   const nameKey=normalizeExactPopularName(entry.nome);
   if(!nameKey)return null;
-  const isCoach=entry.tipo==='tecnico';
-  if(isCoach){
-    const cands=info.filter(x=>x.pk===nameKey);
-    return cands.length===1?cands[0].p:null;
-  }
-  // Regra estrita: jogador exige obrigatoriamente número da camisa E nome popular exatamente iguais.
-  const shirt=normalizeShirtVal(entry.camisa);
-  if(!shirt)return null;
-  const cands=info.filter(x=>x.ps===shirt&&x.pk===nameKey);
-  return cands.length===1?cands[0].p:null;
+  const links=data.jogador_vinculos||[];
+  const eligible=info.filter(x=>!hasConflictingPlayerLink(x.p.id,entry,links));
+  // Identificação ignora numeração da camisa: busca correspondência exata por nome popular ou nome completo.
+  const byPop=eligible.filter(x=>x.pk===nameKey);
+  if(byPop.length===1)return byPop[0].p;
+  if(byPop.length>1)return null;
+  const byFull=eligible.filter(x=>x.fk&&x.fk===nameKey);
+  return byFull.length===1?byFull[0].p:null;
 }
-// Vínculos salvos: o ID do perfil (Transfermarkt ou ID externo do jogador) é a chave principal (não muda com nome, camisa ou clube).
-// Sem ID/URL, vale clube + camisa + nome colado.
+// Vínculos salvos: o ID externo do jogador ou perfil do Transfermarkt é a chave principal (não muda com camisa, nome ou clube).
+// Sem ID/URL, vale clube + nome colado (ignorando numeração da camisa).
 function transfermarktLinkKey(url){
   const m=String(url??'').match(/transfermarkt\.[^/]+\/[^/]+\/profil\/(spieler|trainer)\/(\d+)/i);
   return m?`tm:${m[1].toLowerCase()}:${m[2]}`:'';
@@ -3996,7 +3993,7 @@ function lineupLinkKeys(entry,clubId){
   const ext=externalPlayerLinkKey(entry.externalId,entry.tipo);
   if(ext)keys.push(ext);
   const nameKey=normalizeExactPopularName(entry.nome);
-  if(clubId&&nameKey)keys.push(`nome:${clubId}:${entry.tipo==='tecnico'?'tecnico':normalizeShirtVal(entry.camisa)}:${nameKey}`);
+  if(clubId&&nameKey)keys.push(`nome:${clubId}:${entry.tipo==='tecnico'?'tecnico':'player'}:${nameKey}`);
   return keys;
 }
 function findLinkedPlayer(entry,clubId){
@@ -4004,10 +4001,17 @@ function findLinkedPlayer(entry,clubId){
   const isCoach=entry.tipo==='tecnico';
   const tm=transfermarktLinkKey(entry.url);
   const ext=externalPlayerLinkKey(entry.externalId,entry.tipo);
-  for(const key of lineupLinkKeys(entry,clubId)){
+  const lookupKeys=[...lineupLinkKeys(entry,clubId)];
+  // Compatibilidade de leitura com vínculos antigos que incluíam número da camisa na chave.
+  const nameKey=normalizeExactPopularName(entry.nome);
+  if(clubId&&nameKey&&!isCoach){
+    const legacyShirt=normalizeShirtVal(entry.camisa);
+    if(legacyShirt)lookupKeys.push(`nome:${clubId}:${legacyShirt}:${nameKey}`);
+  }
+  for(const key of lookupKeys){
     const link=links.find(r=>r.chave===key);
     if(!link)continue;
-    // Mesmo nome/camisa, mas outro perfil do Transfermarkt ou outro ID externo: é outra pessoa.
+    // Mesmo nome, mas outro perfil do Transfermarkt ou outro ID externo: é outra pessoa.
     if(tm&&key!==tm&&links.some(r=>r.jogador_id===link.jogador_id&&r.chave.startsWith('tm:')&&r.chave!==tm))continue;
     if(ext&&key!==ext&&links.some(r=>r.jogador_id===link.jogador_id&&r.chave.startsWith('ext:')&&r.chave!==ext))continue;
     const player=get('jogadores',link.jogador_id);
@@ -4015,29 +4019,28 @@ function findLinkedPlayer(entry,clubId){
   }
   return null;
 }
-// Vínculo óbvio: mesma camisa e nomes compatíveis ("Aitor Paredes" ↔ "Paredes"),
-// ou nome completo idêntico ao do perfil. Com mais de um candidato, não decide.
+// Vínculo óbvio (ignorando numeração da camisa): nomes compatíveis por tokens ("Aitor Paredes" ↔ "Paredes")
+// ou correspondência única por nome completo/popular no clube. Com mais de um candidato, não decide.
 function findObviousPlayer(entry,clubId){
   const isCoach=entry.tipo==='tecnico';
   const links=data.jogador_vinculos||[];
-  const tm=transfermarktLinkKey(entry.url);
-  const ext=externalPlayerLinkKey(entry.externalId,entry.tipo);
   const tokens=v=>normalizePlayerKey(v).split(' ').filter(Boolean);
   const contains=(a,b)=>b.length>0&&b.every(t=>a.includes(t))&&b.some(t=>t.length>=3);
   const pool=data.jogadores.filter(p=>
     p.clube_id===clubId&&(p.posicao==='Técnico')===isCoach&&
-    !(tm&&links.some(r=>r.jogador_id===p.id&&r.chave.startsWith('tm:')&&r.chave!==tm))&&
-    !(ext&&links.some(r=>r.jogador_id===p.id&&r.chave.startsWith('ext:')&&r.chave!==ext))
+    !hasConflictingPlayerLink(p.id,entry,links)
   );
-  const sources=[entry.nome,entry.urlSlugName].map(tokens);
+  const sources=[entry.nome,entry.urlSlugName].map(tokens).filter(s=>s.length>0);
+  if(!sources.length)return null;
   const compatible=p=>[p.nome_popular,p.nome_completo].map(tokens).some(t=>sources.some(src=>contains(src,t)||contains(t,src)));
-  const shirt=normalizeShirtVal(entry.camisa);
-  const sameShirt=pool.filter(p=>(isCoach||(shirt&&normalizeShirtVal(p.numero_camisa)===shirt))&&compatible(p));
-  if(sameShirt.length)return sameShirt.length===1?sameShirt[0]:null;
+  const matches=pool.filter(compatible);
+  if(matches.length===1)return matches[0];
   const slug=tokens(entry.urlSlugName);
-  if(slug.length<2)return null;
-  const sameName=pool.filter(p=>[p.nome_popular,p.nome_completo].map(tokens).some(t=>t.length===slug.length&&contains(slug,t)));
-  return sameName.length===1?sameName[0]:null;
+  if(slug.length>=2){
+    const sameSlug=pool.filter(p=>[p.nome_popular,p.nome_completo].map(tokens).some(t=>t.length===slug.length&&contains(slug,t)));
+    if(sameSlug.length===1)return sameSlug[0];
+  }
+  return null;
 }
 async function saveLineupLink(entry,playerId){
   const rows=lineupLinkKeys(entry,entry.clubId).map(chave=>({chave,jogador_id:playerId}));
@@ -4049,25 +4052,6 @@ async function saveLineupLink(entry,playerId){
   }
   const keys=new Set(saved.map(r=>r.chave));
   data.jogador_vinculos=[...(data.jogador_vinculos||[]).filter(r=>!keys.has(r.chave)),...saved];
-}
-function findSameClubExactNameShirtChange(entry,clubId){
-  if(!clubId||entry.tipo==='tecnico')return null;
-  const nameKey=normalizeExactPopularName(entry.nome);
-  const shirt=normalizeShirtVal(entry.camisa);
-  if(!nameKey||!shirt)return null;
-  const links=data.jogador_vinculos||[];
-  const tm=transfermarktLinkKey(entry.url);
-  const ext=externalPlayerLinkKey(entry.externalId,entry.tipo);
-  const pool=data.jogadores.filter(p=>
-    p.clube_id===clubId&&p.posicao!=='Técnico'&&
-    !(tm&&links.some(r=>r.jogador_id===p.id&&r.chave.startsWith('tm:')&&r.chave!==tm))&&
-    !(ext&&links.some(r=>r.jogador_id===p.id&&r.chave.startsWith('ext:')&&r.chave!==ext))
-  );
-  const exactPop=pool.filter(p=>normalizeExactPopularName(p.nome_popular)===nameKey);
-  if(exactPop.length===1)return exactPop[0];
-  if(exactPop.length>1)return null;
-  const exactFull=pool.filter(p=>normalizeExactPopularName(p.nome_completo)===nameKey);
-  return exactFull.length===1?exactFull[0]:null;
 }
 function matchLineupPerson(entry,clubId,usedIds=new Set()){
   if(!clubId)return null;
@@ -4083,9 +4067,7 @@ function matchLineupPerson(entry,clubId,usedIds=new Set()){
   const strict=matchStrictLineupEntry(entry,buildPlayerMatchInfo(pool));
   if(strict)return strict;
   const obvious=findObviousPlayer(entry,clubId);
-  if(obvious&&!usedIds.has(obvious.id))return obvious;
-  const sameName=findSameClubExactNameShirtChange(entry,clubId);
-  return sameName&&!usedIds.has(sameName.id)?sameName:null;
+  return obvious&&!usedIds.has(obvious.id)?obvious:null;
 }
 function matchLineupBatch(entries,clubId){
   const results=new Array(entries.length).fill(null);
@@ -4118,10 +4100,11 @@ function matchLineupBatch(entries,clubId){
   });
   apply(entry=>matchStrictLineupEntry(entry,info));
   apply(entry=>findObviousPlayer(entry,clubId));
-  apply(entry=>findSameClubExactNameShirtChange(entry,clubId));
   return results;
 }
 function findPlayerInOtherClub(entry,excludeClubId){
+  const linkedGlobal=findLinkedPlayer(entry,'');
+  if(linkedGlobal&&linkedGlobal.clube_id!==excludeClubId)return linkedGlobal;
   const isCoach=entry.tipo==='tecnico';
   const pool=data.jogadores.filter(p=>
     p.clube_id!==excludeClubId&&
@@ -4133,31 +4116,27 @@ function findPlayerInOtherClub(entry,excludeClubId){
 function diagnoseUnmatchedLineupEntry(entry,clubId,findAssignedSlot){
   const isCoach=entry.tipo==='tecnico';
   const nameKey=normalizeExactPopularName(entry.nome);
-  const shirt=normalizeShirtVal(entry.camisa);
   if(!nameKey){
-    return {messages:['Linha colada sem nome popular.'],otherClubPlayer:null};
+    return {messages:['Linha colada sem nome do jogador.'],otherClubPlayer:null};
   }
   const linked=findLinkedPlayer(entry,clubId);
   if(linked&&linked.clube_id!==clubId){
-    return {messages:[`Há um vínculo salvo com "${linked.nome_popular}", que hoje está em outro clube.`],otherClubPlayer:linked};
+    return {messages:[`Há um vínculo salvo por ID com "${linked.nome_popular}"${linked.nome_completo?` (${linked.nome_completo})`:''}, que hoje está em outro clube.`],otherClubPlayer:linked};
   }
   if(linked){
     const usedSlot=findAssignedSlot?.(entry.side,linked.id);
     if(usedSlot)return {messages:[`Conflito: ${linked.nome_popular} (vínculo salvo) já está escalado em ${usedSlot}.`],otherClubPlayer:null};
   }
-  if(!isCoach&&!shirt){
-    return {messages:['Linha colada sem número da camisa (obrigatório junto com o nome popular exato).'],otherClubPlayer:null};
-  }
   const pool=clubId?data.jogadores.filter(p=>
     p.clube_id===clubId&&(isCoach?p.posicao==='Técnico':p.posicao!=='Técnico')
   ):[];
   const exactMatches=pool.filter(p=>
-    normalizeExactPopularName(p.nome_popular)===nameKey&&
-    (isCoach||normalizeShirtVal(p.numero_camisa)===shirt)
+    normalizeExactPopularName(p.nome_popular)===nameKey||
+    normalizeExactPopularName(p.nome_completo)===nameKey
   );
   if(exactMatches.length>1){
     return {
-      messages:[`Ambiguidade no clube: ${exactMatches.length} cadastros com nome popular "${entry.nome}"${!isCoach?` e camisa #${shirt}`:''}. Resolva a duplicidade ou vincule manualmente.`],
+      messages:[`Ambiguidade no clube: ${exactMatches.length} cadastros com nome "${entry.nome}". Resolva a duplicidade ou vincule manualmente.`],
       otherClubPlayer:null
     };
   }
@@ -4165,35 +4144,13 @@ function diagnoseUnmatchedLineupEntry(entry,clubId,findAssignedSlot){
     const usedSlot=findAssignedSlot?.(entry.side,exactMatches[0].id);
     if(usedSlot){
       return {
-        messages:[`Conflito: ${exactMatches[0].nome_popular}${!isCoach?` (#${shirt})`:''} já está escalado em ${usedSlot}.`],
+        messages:[`Conflito: ${exactMatches[0].nome_popular} já está escalado em ${usedSlot}.`],
         otherClubPlayer:null
       };
     }
   }
-  const messages=[];
-  let shirtChangePlayer=null;
-  if(!isCoach){
-    const sameNameDiffShirt=pool.filter(p=>
-      normalizeExactPopularName(p.nome_popular)===nameKey&&
-      normalizeShirtVal(p.numero_camisa)!==shirt
-    );
-    if(sameNameDiffShirt.length){
-      const desc=sameNameDiffShirt.map(p=>`"${p.nome_popular}" (${p.numero_camisa!=null?`#${p.numero_camisa}`:'sem camisa'})`).join(', ');
-      messages.push(`Mesmo nome popular no clube (${desc}), mas camisa diverge de #${shirt} — não vinculado automaticamente.`);
-      const availableSameName=sameNameDiffShirt.filter(p=>!findAssignedSlot?.(entry.side,p.id));
-      if(availableSameName.length===1&&shirt)shirtChangePlayer=availableSameName[0];
-    }
-    const sameShirtDiffName=pool.filter(p=>
-      normalizeShirtVal(p.numero_camisa)===shirt&&
-      normalizeExactPopularName(p.nome_popular)!==nameKey
-    );
-    if(sameShirtDiffName.length){
-      const desc=sameShirtDiffName.map(p=>`"${p.nome_popular}"`).join(', ');
-      messages.push(`Camisa #${shirt} neste clube pertence a ${desc} (nome popular diferente) — não vinculado automaticamente.`);
-    }
-  }
-  const otherClubPlayer=!exactMatches.length&&!shirtChangePlayer?findPlayerInOtherClub(entry,clubId):null;
-  return {messages,otherClubPlayer,shirtChangePlayer};
+  const otherClubPlayer=!exactMatches.length?findPlayerInOtherClub(entry,clubId):null;
+  return {messages:[],otherClubPlayer,shirtChangePlayer:null};
 }
 function validatePastedLineupIntegrity(parsed,selectedClubs,{ignoreSides=[],campId=''}={}){
   const errors=[], warnings=[];
@@ -4215,20 +4172,6 @@ function validatePastedLineupIntegrity(parsed,selectedClubs,{ignoreSides=[],camp
       if(matchedClub&&matchedClub.id!==selectedId){
         errors.push(`${label}: a escalação colada indica "${bucket.clubName}" (${matchedClub.label}), mas o clube selecionado na partida é "${name('clubes',selectedId)}". Verifique se a partida ou Casa/Fora estão corretos.`);
       }
-    }
-    const seenShirts=new Map();
-    const dupShirts=[];
-    for(const entry of [...bucket.starters,...bucket.subs]){
-      const sh=normalizeShirtVal(entry.camisa);
-      if(!sh)continue;
-      if(seenShirts.has(sh)){
-        dupShirts.push(`#${sh} (${seenShirts.get(sh)} e ${entry.nome||'Sem nome'})`);
-      }else{
-        seenShirts.set(sh,entry.nome||'Sem nome');
-      }
-    }
-    if(dupShirts.length){
-      errors.push(`${label}: número de camisa duplicado na escalação colada: ${dupShirts.join('; ')}.`);
     }
     if(bucket.starters.length>0&&bucket.starters.length<11){
       warnings.push(`${label} colado com ${bucket.starters.length} titular(es) em vez de 11`);
@@ -4691,25 +4634,17 @@ function openPlayerDialog(defaultClubId,onSaved,prefill={}){
         message('Este registro corresponde a um jogador de linha/goleiro na escalação, não ao Técnico.',true);
         return;
       }
-      const nameMatches=normalizeExactPopularName(payload.nome_popular)===normalizeExactPopularName(expectedEntry.nome);
-      const expShirt=normalizeShirtVal(expectedEntry.camisa);
-      const shirtMatches=isCoach||(!expShirt&&payload.numero_camisa==null)||(expShirt&&normalizeShirtVal(payload.numero_camisa)===expShirt);
-      if(!nameMatches||!shirtMatches){
-        const pastedLabel=`${expShirt?`#${expShirt} `:''}${expectedEntry.nome||'Sem nome'}`;
-        const formLabel=`${payload.numero_camisa!=null?`#${payload.numero_camisa} `:''}${payload.nome_popular}`;
-        if(!confirm(`ATENÇÃO: os dados preenchidos divergem da escalação colada!\n\nEscalação colada: ${pastedLabel}\nCadastro atual: ${formLabel}\n\nPara reconhecimento automático nas escalações, o número da camisa e o nome popular precisam ser exatamente iguais.\n\nDeseja salvar e inserir este registro mesmo assim?`)){
+      const nameMatches=normalizeExactPopularName(payload.nome_popular)===normalizeExactPopularName(expectedEntry.nome)||normalizeExactPopularName(payload.nome_completo)===normalizeExactPopularName(expectedEntry.nome);
+      if(!nameMatches){
+        if(!confirm(`ATENÇÃO: o nome preenchido diverge da escalação colada!\n\nEscalação colada: ${expectedEntry.nome||'Sem nome'}\nCadastro atual: ${payload.nome_popular}${payload.nome_completo?` (${payload.nome_completo})`:''}\n\nDeseja salvar e inserir este registro mesmo assim?`)){
           return;
         }
       }
     }
-    const dup=findDuplicatePlayerInClub(payload);
+    const dup=findDuplicatePlayerInClub({...payload,externalId:expectedEntry?.externalId,tipo:expectedEntry?.tipo});
     if(dup){
-      message(`O jogador "${dup.nome_completo}" (${date(dup.data_nascimento)}) já está cadastrado no clube ${name('clubes',payload.clube_id)}.`,true);
-      return;
-    }
-    const dupKey=findDuplicateLineupKeyInClub(payload);
-    if(dupKey){
-      message(`Já existe "${dupKey.nome_popular}"${dupKey.numero_camisa!=null?` (#${dupKey.numero_camisa})`:''} cadastrado no clube ${name('clubes',payload.clube_id)}.`,true);
+      const dupClub=dup.clube_id?name('clubes',dup.clube_id):'Sem clube';
+      message(`O jogador "${dup.nome_completo||dup.nome_popular}"${dup.data_nascimento?` (${date(dup.data_nascimento)})`:''} já está cadastrado (${dupClub}). Para evitar duplicidade, feche e use "Vincular existente" ou "Mover".`,true);
       return;
     }
     saving=true;submit.disabled=true;submit.textContent='Salvando…';dialog.querySelectorAll('button[type=button]').forEach(b=>b.disabled=true);message('');
@@ -5489,9 +5424,10 @@ function cadastros(){
       if(!clubeId||!get('clubes',clubeId)){clubCombo.input.focus();return notify('Selecione um clube cadastrado.',true)}
       if(shirtNum!==null&&(!Number.isInteger(shirtNum)||shirtNum<1||shirtNum>999))return notify('Informe um número de camisa válido.',true);
       const dup=findDuplicatePlayerInClub(payload,edit);
-      if(dup)return notify(`O jogador "${dup.nome_completo}" (${date(dup.data_nascimento)}) já está cadastrado no clube ${name('clubes',payload.clube_id)}.`,true);
-      const dupKey=findDuplicateLineupKeyInClub(payload,edit);
-      if(dupKey)return notify(`Já existe "${dupKey.nome_popular}"${dupKey.numero_camisa!=null?` (#${dupKey.numero_camisa})`:''} cadastrado no clube ${name('clubes',payload.clube_id)}.`,true);
+      if(dup){
+        const dupClub=dup.clube_id?name('clubes',dup.clube_id):'Sem clube';
+        return notify(`O jogador "${dup.nome_completo||dup.nome_popular}"${dup.data_nascimento?` (${date(dup.data_nascimento)})`:''} já está cadastrado (${dupClub}). Evite duplicar o jogador.`,true);
+      }
       save('jogadores',payload);
     };
     const noClubSlot=document.createElement('div');
@@ -7852,7 +7788,6 @@ async function evaluateAndPrepareAutoSave(item,queue,otherPendingItems=[]){
 
   const lineupRows=[], goalRows=[], assistRows=[], goalEventRows=[];
   const newLinkRows=[];
-  const pendingShirtUpdates=new Map();
   const existingLinkKeys=new Set((data.jogador_vinculos||[]).map(r=>r.chave));
   const coachIds={casa:null,fora:null};
   const ownGoalsBySide={casa:0,fora:0};
@@ -7900,9 +7835,6 @@ async function evaluateAndPrepareAutoSave(item,queue,otherPendingItems=[]){
       const matched=matchedStarters[idx];
       if(!matched)return;
       const pastedShirt=parsePasteShirtNumber(entry.camisa);
-      if(pastedShirt&&normalizeShirtVal(matched.numero_camisa)!==String(pastedShirt)){
-        pendingShirtUpdates.set(matched.id,{playerId:matched.id,nome:matched.nome_popular||entry.nome,newShirt:pastedShirt});
-      }
       starterIdSet.add(matched.id);
       const effectiveShirt=pastedShirt??(matched.numero_camisa!=null?Number(matched.numero_camisa):null);
       starterObjs[idx]={jogador_id:matched.id,substituido:Boolean(entry.substituido),numero_camisa:effectiveShirt,minutos_jogados:Number.isInteger(entry.minutos)?entry.minutos:null};
@@ -7921,9 +7853,6 @@ async function evaluateAndPrepareAutoSave(item,queue,otherPendingItems=[]){
         return;
       }
       const pastedShirt=parsePasteShirtNumber(entry.camisa);
-      if(pastedShirt&&normalizeShirtVal(matched.numero_camisa)!==String(pastedShirt)){
-        pendingShirtUpdates.set(matched.id,{playerId:matched.id,nome:matched.nome_popular||entry.nome,newShirt:pastedShirt});
-      }
       subIdSet.add(matched.id);
       const effectiveShirt=pastedShirt??(matched.numero_camisa!=null?Number(matched.numero_camisa):null);
       subObjs[idx]={jogador_id:matched.id,substituido:Boolean(entry.substituido),numero_camisa:effectiveShirt,minutos_jogados:Number.isInteger(entry.minutos)?entry.minutos:null};
@@ -8018,19 +7947,6 @@ async function evaluateAndPrepareAutoSave(item,queue,otherPendingItems=[]){
 
   const uniqueReasons=[...new Set(reasons.filter(Boolean))];
   if(uniqueReasons.length)return {ok:false,reasons:uniqueReasons};
-
-  if(pendingShirtUpdates.size){
-    const shirtErrs=[];
-    for(const u of pendingShirtUpdates.values()){
-      try{
-        const upd=await updatePlayerShirtNumber(u.playerId,u.newShirt);
-        if(!upd?.ok)shirtErrs.push(`Falha ao atualizar camisa de ${u.nome} para #${u.newShirt}: ${upd?.error||'erro inesperado'}.`);
-      }catch(e){
-        shirtErrs.push(`Falha ao atualizar camisa de ${u.nome} para #${u.newShirt}: ${e?.message||'erro de conexão'}.`);
-      }
-    }
-    if(shirtErrs.length)return {ok:false,reasons:shirtErrs};
-  }
 
   let arbitroId=prefill.arbitro_id||prefill.existingGame?.arbitro_id||null;
   if(!arbitroId&&prefill.arbitroRaw&&!refereeSchemaPending){
@@ -9203,7 +9119,7 @@ function renderGameForm(){
         <div class="lineup-import-head">
           <div>
             <h3 data-lineup-title>Colar escalação da partida</h3>
-            <p data-lineup-desc>Cole as linhas com clube, lado (Casa/Fora), formação, função (Titular, Reserva, Técnico), camisa, nome e substituição. Jogadores são identificados automaticamente pela <strong>camisa + nome</strong> compatíveis ou por um <strong>vínculo salvo</strong>.</p>
+            <p data-lineup-desc>Cole as linhas com clube, lado (Casa/Fora), formação, função (Titular, Reserva, Técnico), nome e substituição. Jogadores são identificados automaticamente por <strong>ID, nome completo/popular ou vínculo salvo</strong> (a numeração de camisa é ignorada).</p>
           </div>
           ${showModeToggle?`<div class="lineup-mode-switch" role="tablist" aria-label="Modo de colagem de escalação">
             <button type="button" role="tab" class="lineup-mode-btn${initialMode==='single'?' active':''}" data-lineup-mode="single" aria-selected="${initialMode==='single'}">Somente este jogo</button>
@@ -9546,8 +9462,8 @@ function renderGameForm(){
           if(otherClubPlayer){
             const otherDetails=[
               otherClubPlayer.nome_popular,
-              otherClubPlayer.numero_camisa!=null?`#${otherClubPlayer.numero_camisa}`:'',
-              otherClubPlayer.nome_completo&&normalizeExactPopularName(otherClubPlayer.nome_completo)!==normalizeExactPopularName(otherClubPlayer.nome_popular)?otherClubPlayer.nome_completo:''
+              otherClubPlayer.nome_completo&&normalizeExactPopularName(otherClubPlayer.nome_completo)!==normalizeExactPopularName(otherClubPlayer.nome_popular)?otherClubPlayer.nome_completo:'',
+              otherClubPlayer.data_nascimento?`nasc. ${date(otherClubPlayer.data_nascimento)}`:''
             ].filter(Boolean).join(' · ');
             hintParts.push(`<small class="missing-hint">Encontrado em <strong>${esc(otherClubName)}</strong> (${esc(otherDetails)}).</small>`);
           }
@@ -9556,12 +9472,11 @@ function renderGameForm(){
             <div class="lineup-missing-row">
               <div class="lineup-missing-info">
                 <span class="lineup-missing-tag">${esc(sideTxt)} · ${esc(roleLabel(entry))}</span>
-                <span class="lineup-missing-name">${entry.camisa?`<span class="lineup-shirt">#${esc(entry.camisa)}</span>`:''}<strong>${esc(entry.nome||'Sem nome')}</strong>${slugHint}</span>
+                <span class="lineup-missing-name"><strong>${esc(entry.nome||'Sem nome')}</strong>${slugHint}</span>
                 ${hintHtml}
               </div>
               <div class="lineup-missing-actions">
                 ${safeUrl?`<a class="paste-link" href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer">Perfil ↗</a>`:''}
-                ${shirtChangePlayer?`<button type="button" class="secondary batch-edit-last-btn" data-shirt-change-missing="${esc(entry.id)}" data-shirt-change-player="${esc(shirtChangePlayer.id)}" title="Atualizar camisa de ${esc(shirtChangePlayer.nome_popular)} para #${esc(entry.camisa)} de agora em diante (mantendo jogos anteriores)">Alterar camisa p/ #${esc(entry.camisa)}</button>`:''}
                 ${otherClubPlayer?`<button type="button" class="secondary" data-transfer-missing="${esc(entry.id)}" data-transfer-player="${esc(otherClubPlayer.id)}">Mover p/ ${esc(clubName)}</button>`:''}
                 <button type="button" class="secondary" data-link-missing="${esc(entry.id)}">Vincular existente</button>
                 <button type="button" data-register-missing="${esc(entry.id)}">Cadastrar</button>
@@ -9623,17 +9538,13 @@ function renderGameForm(){
         if(!entry||!pl)return;
         const targetClubName=name('clubes',entry.clubId);
         const fromClubName=pl.clube_id?name('clubes',pl.clube_id):'Sem clube';
-        const dup=findDuplicatePlayerInClub({nome_completo:pl.nome_completo,data_nascimento:pl.data_nascimento,clube_id:entry.clubId},pl.id);
+        const dup=findDuplicatePlayerInClub({nome_completo:pl.nome_completo,data_nascimento:pl.data_nascimento},pl.id);
         if(dup){
-          notify(`"${dup.nome_completo}" já está cadastrado no clube ${targetClubName}. Use "Vincular existente".`,true);
+          const dupClub=dup.clube_id?name('clubes',dup.clube_id):'Sem clube';
+          notify(`"${dup.nome_completo||dup.nome_popular}" já está cadastrado (${dupClub}). Use "Vincular existente".`,true);
           return;
         }
-        const dupKey=findDuplicateLineupKeyInClub({nome_popular:pl.nome_popular,numero_camisa:pl.numero_camisa,posicao:pl.posicao,clube_id:entry.clubId},pl.id);
-        if(dupKey){
-          notify(`Já existe "${dupKey.nome_popular}"${dupKey.numero_camisa!=null?` (#${dupKey.numero_camisa})`:''} cadastrado em ${targetClubName}. Use "Vincular existente".`,true);
-          return;
-        }
-        const playerSummary=`${pl.nome_popular}${pl.numero_camisa!=null?` (#${pl.numero_camisa})`:''}${pl.nome_completo?` — ${pl.nome_completo}`:''}`;
+        const playerSummary=`${pl.nome_popular}${pl.nome_completo?` — ${pl.nome_completo}`:''}${pl.data_nascimento?` (${date(pl.data_nascimento)})`:''}`;
         if(!confirm(`Confirmar transferência de clube?\n\nJogador: ${playerSummary}\nDe: ${fromClubName}\nPara: ${targetClubName}\n\nDeseja mover este jogador e inseri-lo na escalação?`))return;
         btn.disabled=true;
         btn.textContent='Movendo…';
@@ -9661,69 +9572,59 @@ function renderGameForm(){
         if(!box)return;
         if(!box.hidden){box.hidden=true;box.innerHTML='';return}
         const key=`link_missing_${entry.id}`;
-        const getOpts=()=>entry.tipo==='tecnico'
-          ? coachOptions(entry.clubId)
-          : playerOptions(entry.clubId,new Set(participatingPlayerIds(entry.side)));
+        const getOpts=()=>{
+          const isCoach=entry.tipo==='tecnico';
+          const excl=new Set(participatingPlayerIds(entry.side));
+          const inClub=isCoach?coachOptions(entry.clubId):playerOptions(entry.clubId,excl);
+          const otherClub=data.jogadores
+            .filter(p=>p.clube_id!==entry.clubId&&(isCoach?p.posicao==='Técnico':p.posicao!=='Técnico')&&!excl.has(p.id))
+            .sort((a,b)=>a.nome_popular.localeCompare(b.nome_popular,'pt-BR'))
+            .map(p=>{
+              const cName=p.clube_id?name('clubes',p.clube_id):'Sem clube';
+              const dobTxt=p.data_nascimento?` · ${date(p.data_nascimento)}`:'';
+              const fullTxt=p.nome_completo&&normalizeExactPopularName(p.nome_completo)!==normalizeExactPopularName(p.nome_popular)?` (${p.nome_completo})`:'';
+              const label=`${p.nome_popular}${fullTxt} · ${cName}${dobTxt}`;
+              const search=[p.nome_popular,p.nome_completo,cName,p.data_nascimento?date(p.data_nascimento):''].filter(Boolean).join(' ');
+              return {id:p.id,label,search,html:`<span class="combo-player-opt">${playerAvatarMarkup(p)}<span class="combo-player-name">${esc(label)}</span></span>`};
+            });
+          return [...inClub,...otherClub];
+        };
         box.hidden=false;
-        box.innerHTML=`<div class="lineup-link-inner">${comboBox(key,getOpts(),'',true,'Pesquise o jogador já cadastrado neste clube (nome ou camisa)')}<button type="button" class="secondary" data-close-linkbox>Fechar</button></div><div class="lineup-link-shirt-confirm" data-link-shirt-confirm hidden></div>`;
-        const shirtConfirmEl=box.querySelector('[data-link-shirt-confirm]');
-        const cb=bindCombo(box,key,getOpts,id=>{
+        box.innerHTML=`<div class="lineup-link-inner">${comboBox(key,getOpts(),'',true,'Pesquise por nome, nome completo, data de nascimento ou clube (todos os clubes)')}<button type="button" class="secondary" data-close-linkbox>Fechar</button></div>`;
+        const cb=bindCombo(box,key,getOpts,async id=>{
           if(!id)return;
           const pl=get('jogadores',id);
           if(!pl)return;
           const isCoach=entry.tipo==='tecnico';
           const pastedShirt=isCoach?null:parsePasteShirtNumber(entry.camisa);
-          const nameMatches=normalizeExactPopularName(pl.nome_popular)===normalizeExactPopularName(entry.nome);
-          const shirtMatches=isCoach||(normalizeShirtVal(pl.numero_camisa)&&normalizeShirtVal(pl.numero_camisa)===normalizeShirtVal(entry.camisa));
-          if(!isCoach&&pastedShirt&&!shirtMatches&&shirtConfirmEl){
-            const oldTxt=pl.numero_camisa!=null?`#${pl.numero_camisa}`:'sem camisa';
-            shirtConfirmEl.hidden=false;
-            shirtConfirmEl.innerHTML=`
-              <span><strong>${esc(pl.nome_popular)}</strong> está cadastrado como <strong>${esc(oldTxt)}</strong>, mas apareceu como <strong>#${esc(pastedShirt)}</strong> nesta escalação. Deseja atualizar a camisa no cadastro de agora em diante? (Jogos anteriores mantêm ${esc(oldTxt)}.)</span>
-              <div class="lineup-missing-actions">
-                <button type="button" data-confirm-update-shirt>Alterar camisa p/ #${esc(pastedShirt)} e vincular</button>
-                <button type="button" class="secondary" data-confirm-keep-shirt>Vincular mantendo ${esc(oldTxt)}</button>
-                <button type="button" class="secondary" data-confirm-cancel-shirt>Cancelar</button>
-              </div>
-            `;
-            shirtConfirmEl.querySelector('[data-confirm-update-shirt]').onclick=async ev=>{
-              const b=ev.currentTarget;
-              b.disabled=true;
-              b.textContent='Atualizando…';
-              const res=await updatePlayerShirtNumber(pl.id,pastedShirt);
-              if(!res.ok){
-                b.disabled=false;
-                b.textContent=`Alterar camisa p/ #${pastedShirt} e vincular`;
-                notify(res.error,true);
-                return;
-              }
-              resolveMissingEntry(entry,id,`teve a camisa atualizada para #${pastedShirt} e foi vinculado à escalação`,pastedShirt);
-            };
-            shirtConfirmEl.querySelector('[data-confirm-keep-shirt]').onclick=()=>{
-              resolveMissingEntry(entry,id,'vinculado à escalação',pastedShirt);
-            };
-            shirtConfirmEl.querySelector('[data-confirm-cancel-shirt]').onclick=()=>{
-              shirtConfirmEl.hidden=true;
-              shirtConfirmEl.innerHTML='';
-              cb.clear(false);
-              cb.input.focus();
-            };
-            return;
-          }
-          if(!nameMatches||!shirtMatches){
-            const pastedLabel=`${entry.camisa?`#${entry.camisa} `:''}${entry.nome||'Sem nome'}`;
-            const selectedLabel=`${pl.numero_camisa!=null?`#${pl.numero_camisa} `:''}${pl.nome_popular}${pl.nome_completo?` (${pl.nome_completo})`:''}`;
-            if(!confirm(`Confirmar vínculo manual?\n\nEscalação colada: ${pastedLabel}\nJogador selecionado: ${selectedLabel}\n\nNome popular e/ou camisa não são idênticos. Deseja realmente vincular este jogador? O vínculo ficará salvo para as próximas partidas.`)){
+          if(pl.clube_id!==entry.clubId){
+            const fromClub=pl.clube_id?name('clubes',pl.clube_id):'Sem clube';
+            const toClub=name('clubes',entry.clubId);
+            const dobTxt=pl.data_nascimento?` (${date(pl.data_nascimento)})`:'';
+            if(!confirm(`Mover jogador de clube e vincular à escalação?\n\nJogador: ${pl.nome_popular}${pl.nome_completo?` — ${pl.nome_completo}`:''}${dobTxt}\nDe: ${fromClub}\nPara: ${toClub}\n\nIsso evita cadastrar jogador duplicado e salva o vínculo para as próximas partidas.`)){
               cb.clear(false);
               cb.input.focus();
               return;
             }
+            try{
+              const {data:row,error}=await db.from('jogadores').update({clube_id:entry.clubId}).eq('id',pl.id).select('*').single();
+              if(error)throw error;
+              if(row?.id){
+                if(row.imagem!==undefined)cacheImageLocally('jogadores',row.id,row.imagem);
+                data.jogadores=data.jogadores.map(p=>p.id===row.id?row:p);
+                scheduleCachePersist(['jogadores']);
+              }
+              resolveMissingEntry(entry,id,`transferido para ${toClub} e vinculado à escalação`,pastedShirt);
+            }catch(err){
+              notify(err.message||'Não foi possível transferir o jogador de clube.',true);
+            }
+            return;
           }
           resolveMissingEntry(entry,id,'vinculado à escalação',pastedShirt);
         },true,{
           includeAll:false,
           autoSelectOnBlur:false,
-          emptyText:()=>entry.tipo==='tecnico'?'Nenhum técnico cadastrado neste clube':'Nenhum jogador disponível neste clube'
+          emptyText:()=>entry.tipo==='tecnico'?'Nenhum técnico encontrado':'Nenhum jogador encontrado'
         });
         box.querySelector('[data-close-linkbox]').onclick=()=>{box.hidden=true;box.innerHTML=''};
         cb.input.focus();
@@ -10498,9 +10399,6 @@ function renderGameForm(){
           const opt=playerOptions(clubId,lineupExcludeSet(side,'starter',idx)).find(o=>o.id===matched.id);
           if(opt)starterCombos[idx].choose(opt,false);
           updateRowPlayerMeta(starterRows[idx],matched.id,effectiveShirt,{clickableShirt:true});
-          if(pastedShirt&&normalizeShirtVal(matched.numero_camisa)!==String(pastedShirt)){
-            shirtChanges.push({id:`shirt-${++missingEntrySeq}`,side,tipo:'titular',slotIndex:idx,playerId:matched.id,nome:entry.nome,newShirt:pastedShirt});
-          }
           matchedCount++;
         }else{
           missing.push({...entry,id:`missing-${++missingEntrySeq}`,clubId,slotIndex:idx});
@@ -10525,9 +10423,6 @@ function renderGameForm(){
           const opt=playerOptions(clubId,lineupExcludeSet(side,'sub',idx)).find(o=>o.id===matched.id);
           if(opt)subCombos[idx].choose(opt,false);
           updateRowPlayerMeta(subRows[idx],matched.id,effectiveShirt,{clickableShirt:true});
-          if(pastedShirt&&normalizeShirtVal(matched.numero_camisa)!==String(pastedShirt)){
-            shirtChanges.push({id:`shirt-${++missingEntrySeq}`,side,tipo:'reserva',slotIndex:idx,playerId:matched.id,nome:entry.nome,newShirt:pastedShirt});
-          }
           matchedCount++;
         }else{
           missing.push({...entry,id:`missing-${++missingEntrySeq}`,clubId,slotIndex:idx});
