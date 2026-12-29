@@ -103,3 +103,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 112
 - Removido o bloqueio e o alerta de confirmação por **capacidade/ocupação acima de 100%** tanto no salvamento automático em sequência quanto no salvamento manual de partidas.
+
+### Versão 113
+- Adicionada **tela de progressão em tempo real** (overlay de loading com barra de progresso, partida atual, contadores de salvos, confirmados no Supabase, ignorados e restantes, além do histórico ao vivo dos últimos jogos processados) durante todo o salvamento automático em sequência.

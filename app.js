@@ -8008,82 +8008,237 @@ async function evaluateAndPrepareAutoSave(item,queue,otherPendingItems=[]){
     savedSummary
   };
 }
-async function runAutoSavePassOnBatchQueue(queue,{startIndex=0,stopOnDivergence=true,onProgress=null}={}){
+const batchProgressUI=(()=>{
+  let overlayEl=null;
+  let titleEl=null, subtitleEl=null, currentEl=null, pctEl=null, fillEl=null;
+  let savedEl=null, dbEl=null, skippedEl=null, remEl=null, logEl=null;
+  let logs=[];
+  const ensure=()=>{
+    if(overlayEl&&overlayEl.isConnected)return;
+    overlayEl=document.createElement('div');
+    overlayEl.id='batch-save-overlay';
+    overlayEl.className='batch-save-overlay';
+    overlayEl.setAttribute('role','status');
+    overlayEl.setAttribute('aria-live','polite');
+    overlayEl.innerHTML=`
+      <div class="batch-save-card">
+        <div class="batch-save-head">
+          <div class="batch-save-spinner" aria-hidden="true"></div>
+          <div>
+            <h3 data-bs-title>Salvando jogos em sequência…</h3>
+            <p data-bs-subtitle>Acompanhe o progresso em tempo real. Para somente se houver divergência.</p>
+          </div>
+        </div>
+        <div class="batch-save-status-row">
+          <span class="batch-save-current" data-bs-current>Preparando…</span>
+          <span class="batch-save-pct" data-bs-pct>0%</span>
+        </div>
+        <div class="batch-save-bar" aria-hidden="true"><div class="batch-save-bar-fill" data-bs-fill></div></div>
+        <div class="batch-save-stats">
+          <div class="batch-save-stat is-accent"><span>Salvos</span><strong data-bs-saved>0</strong></div>
+          <div class="batch-save-stat is-accent"><span>No banco</span><strong data-bs-db>0/0</strong></div>
+          <div class="batch-save-stat"><span>Ignorados</span><strong data-bs-skipped>0</strong></div>
+          <div class="batch-save-stat"><span>Restantes</span><strong data-bs-rem>0</strong></div>
+        </div>
+        <div class="batch-save-log" data-bs-log></div>
+      </div>
+    `;
+    document.body.append(overlayEl);
+    titleEl=overlayEl.querySelector('[data-bs-title]');
+    subtitleEl=overlayEl.querySelector('[data-bs-subtitle]');
+    currentEl=overlayEl.querySelector('[data-bs-current]');
+    pctEl=overlayEl.querySelector('[data-bs-pct]');
+    fillEl=overlayEl.querySelector('[data-bs-fill]');
+    savedEl=overlayEl.querySelector('[data-bs-saved]');
+    dbEl=overlayEl.querySelector('[data-bs-db]');
+    skippedEl=overlayEl.querySelector('[data-bs-skipped]');
+    remEl=overlayEl.querySelector('[data-bs-rem]');
+    logEl=overlayEl.querySelector('[data-bs-log]');
+  };
+  const open=({title='Salvando jogos em sequência…',subtitle='Acompanhe o progresso em tempo real. Para somente se houver divergência.',currentLabel='Preparando…',total=0,saved=0,dbConfirmed=0,dbTotal=0,skipped=0,remaining=0}={})=>{
+    ensure();
+    logs=[];
+    if(logEl)logEl.innerHTML='';
+    titleEl.textContent=title;
+    subtitleEl.textContent=subtitle;
+    update({currentLabel,done:0,total,saved,dbConfirmed,dbTotal,skipped,remaining});
+    overlayEl.hidden=false;
+  };
+  const update=({title,subtitle,currentLabel,done=0,total=0,saved=0,dbConfirmed=0,dbTotal=0,skipped=0,remaining=0,logEntry=null}={})=>{
+    if(!overlayEl||!overlayEl.isConnected)return;
+    if(title!==undefined)titleEl.textContent=title;
+    if(subtitle!==undefined)subtitleEl.textContent=subtitle;
+    if(currentLabel!==undefined)currentEl.textContent=currentLabel;
+    const safeTotal=Math.max(0,Number(total)||0);
+    const safeDone=Math.max(0,Math.min(safeTotal,Number(done)||0));
+    const percent=safeTotal>0?Math.round((safeDone/safeTotal)*100):0;
+    pctEl.textContent=safeTotal>0?`${safeDone}/${safeTotal} · ${percent}%`:'…';
+    fillEl.style.width=`${percent}%`;
+    savedEl.textContent=fmt(saved);
+    dbEl.textContent=`${fmt(dbConfirmed)}/${fmt(dbTotal)}`;
+    skippedEl.textContent=fmt(skipped);
+    remEl.textContent=fmt(Math.max(0,remaining));
+    if(logEntry){
+      logs.unshift(logEntry);
+      if(logs.length>12)logs.length=12;
+      logEl.innerHTML=logs.map(it=>{
+        const icon=it.type==='saved'?'✓':it.type==='divergence'?'!':'↷';
+        const cls=it.type==='saved'?'is-saved':it.type==='divergence'?'is-divergence':'is-skipped';
+        return `<div class="batch-save-log-item ${cls}"><span class="batch-save-log-main"><span class="batch-save-log-icon">${icon}</span><span class="batch-save-log-name">${esc(it.label)}</span></span><span class="batch-save-log-tag">${esc(it.tag)}</span></div>`;
+      }).join('');
+    }
+  };
+  const close=()=>{
+    if(overlayEl){
+      overlayEl.hidden=true;
+      overlayEl.remove();
+      overlayEl=null;
+    }
+    logs=[];
+  };
+  return {open,update,close};
+})();
+const nextPaintFrame=()=>new Promise(r=>{
+  if(typeof requestAnimationFrame==='function')requestAnimationFrame(()=>setTimeout(r,0));
+  else setTimeout(r,0);
+});
+async function runAutoSavePassOnBatchQueue(queue,{startIndex=0,stopOnDivergence=true,onProgress=null,showOverlay=true,initialSkippedCount=0,overlayTitle='Salvando jogos em sequência…',overlaySubtitle='Acompanhe o progresso em tempo real. Para somente se houver divergência.'}={}){
   if(!queue?.items?.length)return {autoSavedCount:0,skippedInPass:0,remainingPending:0,lastSummary:'',stoppedAtIndex:-1};
   const total=queue.items.length;
+  const baseSaved=queue.items.filter(it=>it.status==='saved').length;
+  const baseSkipped=queue.items.filter(it=>it.status==='skipped').length+initialSkippedCount;
+  const grandTotal=total+initialSkippedCount;
   let autoSavedCount=0;
   let skippedInPass=0;
+  let dbConfirmed=0;
   let lastSummary='';
   let stoppedAtIndex=-1;
   const allNewLinks=[];
+  const savedPromises=[];
   const order=[];
   const normStart=Math.max(0,Math.min(total-1,Number(startIndex)||0));
   for(let i=normStart;i<total;i++)order.push(i);
   for(let i=0;i<normStart;i++)order.push(i);
 
-  let processed=0;
-  for(const idx of order){
-    const item=queue.items[idx];
-    if(!item||item.status!=='pending')continue;
-    processed++;
-    const label=`${item.casaRaw||'Casa'} x ${item.foraRaw||'Fora'}`;
-    if(onProgress){
-      onProgress({index:idx,processed,total,autoSavedCount,skippedInPass,label});
-      await new Promise(r=>setTimeout(r,0));
-    }
-    const otherPending=queue.items.filter(it=>it.status==='pending'&&it.id!==item.id);
-    const res=await evaluateAndPrepareAutoSave(item,queue,otherPending);
-    if(res.duplicate){
-      item.status='skipped';
-      item.divergenceReasons=[];
-      skippedInPass++;
-      continue;
-    }
-    if(!res.ok){
-      item.divergenceReasons=res.reasons||['Divergência detectada — revise antes de salvar.'];
-      if(stopOnDivergence){
-        stoppedAtIndex=idx;
-        break;
-      }
-      continue;
-    }
-    const handle=enqueueBackgroundGameSave({
-      editId:res.editId,
-      gamePayload:res.gamePayload,
-      lineupRows:res.lineupRows,
-      goalRows:res.goalRows,
-      assistRows:res.assistRows,
-      goalEventRows:res.goalEventRows,
-      futureGameId:res.futureGameId
+  const pendingIndices=order.filter(idx=>queue.items[idx]?.status==='pending');
+  const shouldShowOverlay=Boolean(showOverlay&&pendingIndices.length>0);
+  const calcStats=()=>({
+    done:baseSaved+autoSavedCount+baseSkipped+skippedInPass,
+    total:grandTotal,
+    saved:baseSaved+autoSavedCount,
+    dbConfirmed,
+    dbTotal:autoSavedCount,
+    skipped:baseSkipped+skippedInPass,
+    remaining:queue.items.filter(it=>it.status==='pending').length
+  });
+  const refreshOverlay=(currentLabel,logEntry=null)=>{
+    if(!shouldShowOverlay)return;
+    batchProgressUI.update({currentLabel,...calcStats(),logEntry});
+  };
+  if(shouldShowOverlay){
+    batchProgressUI.open({
+      title:overlayTitle,
+      subtitle:overlaySubtitle,
+      currentLabel:`Preparando ${pendingIndices.length} ${pendingIndices.length===1?'jogo pendente':'jogos pendentes'}…`,
+      ...calcStats()
     });
-    item.status='saved';
-    item.autoSaved=true;
-    item.divergenceReasons=[];
-    item.savedGameId=handle.tempId;
-    item.savedLabel=res.savedSummary;
-    queue.lastSavedItemId=item.id;
-    queue.lastSavedGameId=handle.tempId;
-    if(res.gamePayload.campeonato_id)queue.lastCampId=res.gamePayload.campeonato_id;
-    if(res.gamePayload.rodada)queue.lastRodada=res.gamePayload.rodada;
-    lastInsertedGame={id:handle.tempId,label:res.savedSummary,batchItemId:item.id};
-    if(res.newLinkRows?.length)allNewLinks.push(...res.newLinkRows);
-    autoSavedCount++;
-    lastSummary=res.savedSummary;
+    await nextPaintFrame();
   }
 
-  if(allNewLinks.length){
-    const dedup=new Map();
-    for(const r of allNewLinks)dedup.set(r.chave,r);
-    const rows=[...dedup.values()];
-    db.from('jogador_vinculos').upsert(rows,{onConflict:'chave'}).select('*').then(({data:saved})=>{
-      if(!saved?.length)return;
-      const keys=new Set(saved.map(r=>r.chave));
-      data.jogador_vinculos=[...(data.jogador_vinculos||[]).filter(r=>!keys.has(r.chave)),...saved];
-      scheduleCachePersist(['jogador_vinculos']);
-    }).catch(()=>{});
+  try{
+    let processed=0;
+    for(const idx of order){
+      const item=queue.items[idx];
+      if(!item||item.status!=='pending')continue;
+      processed++;
+      const roundPrefix=item.rodadaRaw?`Rodada ${item.rodadaRaw} · `:'';
+      const label=`${item.casaRaw||'Casa'} x ${item.foraRaw||'Fora'}`;
+      refreshOverlay(`Validando: ${roundPrefix}${label}`);
+      if(onProgress)onProgress({index:idx,processed,total,autoSavedCount,skippedInPass,label});
+      await nextPaintFrame();
+
+      const otherPending=queue.items.filter(it=>it.status==='pending'&&it.id!==item.id);
+      const res=await evaluateAndPrepareAutoSave(item,queue,otherPending);
+      if(res.duplicate){
+        item.status='skipped';
+        item.divergenceReasons=[];
+        skippedInPass++;
+        refreshOverlay(`Ignorado (já inserido): ${label}`,{type:'skipped',label,tag:'já inserido'});
+        continue;
+      }
+      if(!res.ok){
+        item.divergenceReasons=res.reasons||['Divergência detectada — revise antes de salvar.'];
+        refreshOverlay(`Divergência encontrada: ${label}`,{type:'divergence',label,tag:'divergência'});
+        await nextPaintFrame();
+        if(stopOnDivergence){
+          stoppedAtIndex=idx;
+          break;
+        }
+        continue;
+      }
+      const handle=enqueueBackgroundGameSave({
+        editId:res.editId,
+        gamePayload:res.gamePayload,
+        lineupRows:res.lineupRows,
+        goalRows:res.goalRows,
+        assistRows:res.assistRows,
+        goalEventRows:res.goalEventRows,
+        futureGameId:res.futureGameId
+      });
+      item.status='saved';
+      item.autoSaved=true;
+      item.divergenceReasons=[];
+      item.savedGameId=handle.tempId;
+      item.savedLabel=res.savedSummary;
+      queue.lastSavedItemId=item.id;
+      queue.lastSavedGameId=handle.tempId;
+      if(res.gamePayload.campeonato_id)queue.lastCampId=res.gamePayload.campeonato_id;
+      if(res.gamePayload.rodada)queue.lastRodada=res.gamePayload.rodada;
+      lastInsertedGame={id:handle.tempId,label:res.savedSummary,batchItemId:item.id};
+      if(res.newLinkRows?.length)allNewLinks.push(...res.newLinkRows);
+      autoSavedCount++;
+      lastSummary=res.savedSummary;
+      if(handle?.promise){
+        const tracked=handle.promise.then(()=>{
+          dbConfirmed++;
+          refreshOverlay(undefined);
+        }).catch(()=>{});
+        savedPromises.push(tracked);
+      }
+      refreshOverlay(`Salvo: ${res.savedSummary}`,{type:'saved',label:res.savedSummary,tag:'salvo'});
+    }
+
+    if(allNewLinks.length){
+      const dedup=new Map();
+      for(const r of allNewLinks)dedup.set(r.chave,r);
+      const rows=[...dedup.values()];
+      db.from('jogador_vinculos').upsert(rows,{onConflict:'chave'}).select('*').then(({data:saved})=>{
+        if(!saved?.length)return;
+        const keys=new Set(saved.map(r=>r.chave));
+        data.jogador_vinculos=[...(data.jogador_vinculos||[]).filter(r=>!keys.has(r.chave)),...saved];
+        scheduleCachePersist(['jogador_vinculos']);
+      }).catch(()=>{});
+    }
+
+    const remainingPending=queue.items.filter(it=>it.status==='pending').length;
+    if(shouldShowOverlay&&remainingPending===0&&savedPromises.length>dbConfirmed){
+      batchProgressUI.update({
+        title:'Confirmando gravação no banco…',
+        subtitle:'Aguardando o Supabase confirmar os últimos jogos salvos.',
+        currentLabel:`Confirmados no banco: ${dbConfirmed} de ${savedPromises.length}…`,
+        ...calcStats()
+      });
+      await Promise.allSettled(savedPromises);
+      batchProgressUI.update({
+        currentLabel:`Todos os ${savedPromises.length} ${savedPromises.length===1?'jogo confirmado':'jogos confirmados'} no banco!`,
+        ...calcStats()
+      });
+      await new Promise(r=>setTimeout(r,220));
+    }
+    return {autoSavedCount,skippedInPass,remainingPending,lastSummary,stoppedAtIndex};
+  }finally{
+    if(shouldShowOverlay)batchProgressUI.close();
   }
-  const remainingPending=queue.items.filter(it=>it.status==='pending').length;
-  return {autoSavedCount,skippedInPass,remainingPending,lastSummary,stoppedAtIndex};
 }
 async function startLineupBatch(games,{defaultCampId='',defaultRodada='',returnToTab=null,extraNote='',singleMode=false,onProgress=null}={}){
   if(!games?.length)return;
@@ -8095,12 +8250,27 @@ async function startLineupBatch(games,{defaultCampId='',defaultRodada='',returnT
       statusEl.hidden=false;
     }
   };
+  batchProgressUI.open({
+    title:'Analisando jogos colados…',
+    subtitle:'Verificando jogos já inseridos e preparando o salvamento em sequência.',
+    currentLabel:`Lendo ${games.length} ${games.length===1?'jogo':'jogos'}…`,
+    total:games.length,
+    remaining:games.length
+  });
   updateStatus(`Analisando ${games.length} ${games.length===1?'jogo colado':'jogos colados'}…`);
-  await new Promise(r=>setTimeout(r,0));
+  await nextPaintFrame();
 
-  const {pending,skippedAlreadyInserted,inferredCampId}=filterPendingBatchGames(games,{defaultCampId,defaultRodada});
+  let filterRes=null;
+  try{
+    filterRes=filterPendingBatchGames(games,{defaultCampId,defaultRodada});
+  }catch(err){
+    batchProgressUI.close();
+    throw err;
+  }
+  const {pending,skippedAlreadyInserted,inferredCampId}=filterRes;
   const skippedCount=skippedAlreadyInserted.length;
   if(!pending.length){
+    batchProgressUI.close();
     const baseMsg=games.length===1
       ?'O jogo colado já foi inserido e foi ignorado.'
       :`Todos os ${games.length} jogos colados já foram inseridos e foram ignorados.`;
@@ -8143,6 +8313,8 @@ async function startLineupBatch(games,{defaultCampId='',defaultRodada='',returnT
   const {autoSavedCount,skippedInPass,remainingPending,lastSummary,stoppedAtIndex}=await runAutoSavePassOnBatchQueue(queue,{
     startIndex:0,
     stopOnDivergence:true,
+    showOverlay:true,
+    initialSkippedCount:skippedCount,
     onProgress:info=>{
       const savedTxt=info.autoSavedCount?` · ${info.autoSavedCount} salvo${info.autoSavedCount===1?'':'s'}`:'';
       updateStatus(`Processando ${info.index+1}/${info.total}: ${info.label}${savedTxt}…`);
