@@ -7765,9 +7765,6 @@ async function evaluateAndPrepareAutoSave(item,queue,otherPendingItems=[]){
     reasons.push('Público inválido.');
   }
   const cap=estadioId?(editId&&prefill.existingGame?.estadio_id===estadioId?prefill.existingGame.capacidade:get('estadios',estadioId)?.capacidade??null):null;
-  if(cap&&publicoVal!==null&&publicoVal>cap&&(editId?prefill.existingGame?.ocupacao_manual:null)==null){
-    reasons.push(`Ocupação acima de 100% (${pct(publicoVal*100/cap)}) — revise o público ou a capacidade do estádio.`);
-  }
 
   const golsCasa=prefill.gols_casa!=null?Number(prefill.gols_casa):(prefill.existingGame?.gols_casa!=null?Number(prefill.existingGame.gols_casa):null);
   const golsFora=prefill.gols_fora!=null?Number(prefill.gols_fora):(prefill.existingGame?.gols_fora!=null?Number(prefill.existingGame.gols_fora):null);
@@ -11990,15 +11987,7 @@ function renderGameForm(){
     const hasClosedGatesCol=data.jogos.some(j=>Object.prototype.hasOwnProperty.call(j,'portoes_fechados'))||closedGates;
     if(hasClosedGatesCol)gamePayload.portoes_fechados=closedGates;
     const saveOpts={assistRows,goalEventRows,futureGameId:activeFutureGameId,returnToTab,batchItemId:isBatchMode?activeBatchItem.id:null,editIdOverride:activeEditId};
-    if(!closedGates&&cap&&gamePayload.publico!=null&&gamePayload.publico>cap&&(activeEditId?get('jogos',activeEditId)?.ocupacao_manual:null)==null){
-      $('#warning-text').textContent=`A ocupação calculada é ${pct(gamePayload.publico*100/cap)}. Deseja salvar mesmo assim?`;
-      const dialog=$('#warning');
-      $('#cancel-warning').onclick=()=>dialog.close();
-      $('#confirm-warning').onclick=()=>{dialog.close();saveGameWithLineup(gamePayload,lineupRows,goalRows,saveOpts)};
-      dialog.showModal();
-    }else{
-      await saveGameWithLineup(gamePayload,lineupRows,goalRows,saveOpts);
-    }
+    await saveGameWithLineup(gamePayload,lineupRows,goalRows,saveOpts);
   };
 }
 function pageWindow(total,requested,pageSize){const size=Math.max(1,Number(pageSize)||1),pages=Math.max(1,Math.ceil(total/size)),req=Number.isFinite(Number(requested))?Math.floor(Number(requested)):1,current=Math.min(pages,Math.max(1,req));return {pages,current,start:(current-1)*size,end:Math.min(total,current*size)}}

@@ -100,3 +100,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 ### Versão 111
 - **Numeração de camisa ignorada na identificação e validação de jogadores**: jogadores passam a ser identificados por **ID externo/vínculo**, **nome completo/popular** e **data de nascimento**, sem bloquear nem exigir confirmação por troca ou repetição de camisa.
 - **Bloqueio global contra jogadores duplicados**: impede cadastrar jogadores duplicados com o mesmo **ID** ou mesmo **nome completo + data de nascimento** em qualquer clube, além de permitir buscar e mover jogadores de outros clubes diretamente pelo botão **Vincular existente**.
+
+### Versão 112
+- Removido o bloqueio e o alerta de confirmação por **capacidade/ocupação acima de 100%** tanto no salvamento automático em sequência quanto no salvamento manual de partidas.
