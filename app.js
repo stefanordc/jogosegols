@@ -3323,6 +3323,62 @@ function matchStadiumByPastedName(stadiumName,stadiumList,extraAliases=null){
   }
   return null;
 }
+const inFlightStadiumCreates=new Map();
+async function ensureStadiumExists(rawName,{paisHint='',clubeId='',capacidadeHint=null}={}){
+  const trimmed=String(rawName??'').trim().replace(/\s+/g,' ');
+  if(!trimmed)return {row:null,created:false};
+  const existingOpt=matchStadiumByPastedName(trimmed,options('estadios'));
+  if(existingOpt){
+    const existingRow=get('estadios',existingOpt.id);
+    if(existingRow)return {row:existingRow,created:false};
+  }
+  const club=get('clubes',clubeId);
+  if(!club?.id)return {row:null,created:false};
+  const key=`${normalizePlayerKey(trimmed)}|${club.id}`;
+  if(inFlightStadiumCreates.has(key))return inFlightStadiumCreates.get(key);
+  const promise=(async()=>{
+    try{
+      const pais=String(club.pais||paisHint||'').trim()||'Internacional';
+      const capNum=Number(capacidadeHint);
+      const capacidade=(Number.isInteger(capNum)&&capNum>=1&&capNum<=2147483647)?capNum:1;
+      const payload={nome:trimmed,pais,clube_id:club.id,capacidade,imagem:null};
+      const {data:row,error}=await db.from('estadios').insert(payload).select('*').single();
+      if(!error&&row?.id){
+        try{await syncStadiumClubsInDb(row.id,[club.id],false)}catch(e){console.warn('Falha ao sincronizar estadio_clubes:',e)}
+        data.estadios=[...(data.estadios||[]).filter(s=>s.id!==row.id),row];
+        saveStadiumAlias(trimmed,row.id);
+        scheduleCachePersist(['estadios','estadio_clubes']);
+        return {row,created:true};
+      }
+      if(error&&error.code==='23505'){
+        const {data:allStadiums}=await db.from('estadios').select('*');
+        if(Array.isArray(allStadiums)){
+          data.estadios=allStadiums;
+          scheduleCachePersist(['estadios']);
+          const hitOpt=matchStadiumByPastedName(trimmed,options('estadios'));
+          if(hitOpt){
+            const hitRow=get('estadios',hitOpt.id);
+            if(hitRow){
+              saveStadiumAlias(trimmed,hitRow.id);
+              return {row:hitRow,created:false};
+            }
+          }
+          const exactByName=allStadiums.find(s=>normalizePlayerKey(s.nome)===normalizePlayerKey(trimmed));
+          if(exactByName){
+            saveStadiumAlias(trimmed,exactByName.id);
+            return {row:exactByName,created:false};
+          }
+        }
+      }
+      if(error)throw error;
+      return {row:null,created:false};
+    }finally{
+      inFlightStadiumCreates.delete(key);
+    }
+  })();
+  inFlightStadiumCreates.set(key,promise);
+  return promise;
+}
 function findRefereeByName(rawName){
   const key=normalizeExactPopularName(rawName);
   if(!key)return null;
@@ -7784,10 +7840,12 @@ async function evaluateAndPrepareAutoSave(item,queue,otherPendingItems=[]){
 
   let estadioId=prefill.estadio_id||prefill.existingGame?.estadio_id||null;
   let estadioNomeUnreg=estadioId?null:(prefill.estadio_nome||prefill.existingGame?.estadio_nome||null);
+  let needsAutoCreateStadium=false;
   const freeStadiumAllowed=squadOnly&&(!casaId||!clubHasRegisteredSquad(casaId));
   if(!estadioId&&!estadioNomeUnreg){
     if(prefill.estadioRaw){
       if(freeStadiumAllowed)estadioNomeUnreg=prefill.estadioRaw;
+      else if(casaId)needsAutoCreateStadium=true;
       else reasons.push(`Estádio "${prefill.estadioRaw}" não encontrado no cadastro.`);
     }else if(casaId){
       estadioId=resolveAutoStadiumIdForClub(casaId);
@@ -7803,7 +7861,7 @@ async function evaluateAndPrepareAutoSave(item,queue,otherPendingItems=[]){
   if(publicoVal!==null&&(!Number.isInteger(publicoVal)||publicoVal<0||publicoVal>2147483647)){
     reasons.push('Público inválido.');
   }
-  const cap=estadioId?(editId&&prefill.existingGame?.estadio_id===estadioId?prefill.existingGame.capacidade:get('estadios',estadioId)?.capacidade??null):null;
+  let cap=estadioId?(editId&&prefill.existingGame?.estadio_id===estadioId?prefill.existingGame.capacidade:get('estadios',estadioId)?.capacidade??null):null;
 
   const golsCasa=prefill.gols_casa!=null?Number(prefill.gols_casa):(prefill.existingGame?.gols_casa!=null?Number(prefill.existingGame.gols_casa):null);
   const golsFora=prefill.gols_fora!=null?Number(prefill.gols_fora):(prefill.existingGame?.gols_fora!=null?Number(prefill.existingGame.gols_fora):null);
@@ -7985,6 +8043,24 @@ async function evaluateAndPrepareAutoSave(item,queue,otherPendingItems=[]){
 
   const uniqueReasons=[...new Set(reasons.filter(Boolean))];
   if(uniqueReasons.length)return {ok:false,reasons:uniqueReasons};
+
+  if(needsAutoCreateStadium&&!estadioId&&prefill.estadioRaw&&casaId){
+    try{
+      const stRes=await ensureStadiumExists(prefill.estadioRaw,{
+        paisHint:get('clubes',casaId)?.pais||inferRefereeCountryFromCamp(campId)||'',
+        clubeId:casaId,
+        capacidadeHint:(Number.isInteger(publicoVal)&&publicoVal>=1)?publicoVal:1
+      });
+      if(stRes?.row?.id){
+        estadioId=stRes.row.id;
+        cap=stRes.row.capacidade??cap;
+      }else{
+        return {ok:false,reasons:[`Estádio "${prefill.estadioRaw}" não pôde ser cadastrado automaticamente.`]};
+      }
+    }catch(e){
+      return {ok:false,reasons:[`Falha ao cadastrar estádio "${prefill.estadioRaw}": ${e.message||'erro de conexão'}.`]};
+    }
+  }
 
   let arbitroId=prefill.arbitro_id||prefill.existingGame?.arbitro_id||null;
   if(!arbitroId&&prefill.arbitroRaw&&!refereeSchemaPending){
@@ -10890,7 +10966,11 @@ function renderGameForm(){
   syncPastedStadiumHint();
   function autoStadium(homeId){
     if(isUnregisteredHomeStadiumMode()){syncStadiumMode();return}
-    if(activePastedStadiumRaw){syncPastedStadiumHint();preview();return}
+    if(activePastedStadiumRaw){
+      if(homeId&&!stadium.hidden.value&&!isFreeStadiumAllowed())applyPastedStadium(activePastedStadiumRaw);
+      else{syncPastedStadiumHint();preview()}
+      return;
+    }
     if(!homeId){stadium.clear(false);preview();return}
     const current=get('estadios',stadium.hidden.value);
     if(current&&stadiumClubIds(current).includes(homeId)){preview();return}
@@ -11143,6 +11223,66 @@ function renderGameForm(){
       console.warn('Falha ao cadastrar árbitro automaticamente:',e);
     }
   };
+  const applyPastedStadium=async(rawName,capHint=null)=>{
+    const trimmed=String(rawName??'').trim().replace(/\s+/g,' ');
+    if(!trimmed)return null;
+    if(isUnregisteredHomeStadiumMode()){
+      stadium.setFreeText(trimmed);
+      syncPastedStadiumHint();
+      return null;
+    }
+    const matched=matchStadiumByPastedName(trimmed,options('estadios'),isBatchMode?activeBatch?.stadiumAliases:null);
+    if(matched){
+      stadium.choose(matched,false);
+      syncPastedStadiumHint();
+      preview();
+      return matched;
+    }
+    if(isFreeStadiumAllowed()){
+      stadium.setFreeText(trimmed);
+      syncPastedStadiumHint();
+      preview();
+      return null;
+    }
+    const homeId=f.elements.namedItem('casa_id')?.value||'';
+    if(!homeId){
+      stadium.clear(false);
+      syncPastedStadiumHint();
+      return null;
+    }
+    try{
+      const pubDigits=String(publicInput?.value||'').replace(/\D+/g,'');
+      const pubNum=pubDigits?Number(pubDigits):null;
+      const capCandidate=Number(capHint);
+      const effectiveCap=(Number.isInteger(capCandidate)&&capCandidate>=1)?capCandidate:(Number.isInteger(pubNum)&&pubNum>=1?pubNum:1);
+      const res=await ensureStadiumExists(trimmed,{
+        paisHint:get('clubes',homeId)?.pais||inferRefereeCountryFromCamp(campCombo.hidden.value)||'',
+        clubeId:homeId,
+        capacidadeHint:effectiveCap
+      });
+      if(!form.isConnected||!res?.row?.id)return null;
+      if(isBatchMode&&activeBatch){
+        if(!activeBatch.stadiumAliases)activeBatch.stadiumAliases={};
+        activeBatch.stadiumAliases[normalizePlayerKey(trimmed)]=res.row.id;
+      }
+      const opt=options('estadios').find(o=>o.id===res.row.id);
+      if(opt){
+        stadium.choose(opt,false);
+        syncPastedStadiumHint();
+        preview();
+      }
+      if(res.created)notify(`Estádio "${res.row.nome}" cadastrado automaticamente.`);
+      return opt||null;
+    }catch(e){
+      console.warn('Falha ao cadastrar estádio automaticamente:',e);
+      stadium.clear(false);
+      syncPastedStadiumHint();
+      return null;
+    }
+  };
+  if(!x.estadio_id&&!x.estadio_nome&&x.estadioRaw&&!isFreeStadiumAllowed()&&(x.casa_id||f.elements.namedItem('casa_id')?.value)){
+    applyPastedStadium(x.estadioRaw,x.publico);
+  }
   if(!x.arbitro_id&&x.arbitroRaw){
     applyPastedReferee(x.arbitroRaw);
   }
@@ -11847,15 +11987,7 @@ function renderGameForm(){
     syncStadiumMode();
     if(singleGame.estadioRaw){
       activePastedStadiumRaw=singleGame.estadioRaw.trim();
-      if(isUnregisteredHomeStadiumMode()){
-        stadium.setFreeText(activePastedStadiumRaw);
-      }else{
-        const matchedStadium=matchStadiumByPastedName(activePastedStadiumRaw,options('estadios'),isBatchMode?activeBatch?.stadiumAliases:null);
-        if(matchedStadium)stadium.choose(matchedStadium,false);
-        else if(isFreeStadiumAllowed())stadium.setFreeText(activePastedStadiumRaw);
-        else stadium.clear(false);
-      }
-      syncPastedStadiumHint();
+      await applyPastedStadium(activePastedStadiumRaw,singleGame.publico);
     }else if(homeCombo.hidden.value&&!activePastedStadiumRaw){
       autoStadium(homeCombo.hidden.value);
     }
@@ -11978,9 +12110,32 @@ function renderGameForm(){
     const foraNomeUnreg=foraId?'':awayCombo.input.value.trim();
     const unregHomeSubmit=isSquadOnlySubmit&&!casaId;
     const allowFreeStadiumSubmit=isSquadOnlySubmit&&(!casaId||!clubHasRegisteredSquad(casaId));
-    const estadioId=unregHomeSubmit?null:(v.estadio_id||null);
+    let estadioId=unregHomeSubmit?null:(v.estadio_id||null);
     const estadioNomeUnreg=(!estadioId&&allowFreeStadiumSubmit)?stadium.input.value.trim():'';
-    if(!estadioId&&!allowFreeStadiumSubmit)return fail('Selecione o estádio na lista.');
+    if(!estadioId&&!allowFreeStadiumSubmit){
+      const rawStadiumToCreate=String(stadium.input.value.trim()||activePastedStadiumRaw||'').trim();
+      if(casaId&&rawStadiumToCreate){
+        try{
+          const rawPubDigits=String(v.publico??'').replace(/\D+/g,'');
+          const pubHint=rawPubDigits?Number(rawPubDigits):null;
+          const stRes=await ensureStadiumExists(rawStadiumToCreate,{
+            paisHint:get('clubes',casaId)?.pais||inferRefereeCountryFromCamp(v.campeonato_id)||'',
+            clubeId:casaId,
+            capacidadeHint:(Number.isInteger(pubHint)&&pubHint>=1)?pubHint:1
+          });
+          if(stRes?.row?.id){
+            estadioId=stRes.row.id;
+            v.estadio_id=estadioId;
+            const stOpt=options('estadios').find(o=>o.id===estadioId);
+            if(stOpt)stadium.choose(stOpt,false);
+            if(stRes.created)notify(`Estádio "${stRes.row.nome}" cadastrado automaticamente.`);
+          }
+        }catch(stErr){
+          return fail(`Não foi possível cadastrar o estádio "${rawStadiumToCreate}": ${stErr.message||'erro de conexão'}.`);
+        }
+      }
+      if(!estadioId)return fail('Selecione o estádio na lista.');
+    }
     if(!isFlexibleCampSubmit){
       if(!casaId||!foraId)return fail('Selecione campeonato, mandante, visitante e estádio nas listas.');
     }else if(isSquadOnlySubmit){
@@ -14797,7 +14952,7 @@ function desempenho(){
 }
 function home(){content.innerHTML='';const active=realizedGames();let s=stats(active);metrics([['Partidas',fmt(s.jogos)],['Clubes',fmt(data.clubes.length)],['Campeonatos',fmt(data.campeonatos.length)],['Estádios',fmt(data.estadios.length)],['Público total',fmt(s.total)],['Média ocupação',s.ocupCount?pct(s.ocup):'—']]);const p=panel('<h2>Seu espaço de análise</h2><p>Cadastre campeonatos, clubes e estádios antes de registrar partidas. Os indicadores são calculados apenas com seus registros reais.</p><div class="actions"><button data-go="cadastros">Cadastrar dados</button><button class="secondary" data-go="jogos">Registrar partida</button></div>');p.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>navigate(b.dataset.go));let points=[...group(active,j=>j.data.slice(0,7))].sort(([a],[b])=>a.localeCompare(b)).map(([label,arr])=>({label:label.slice(5)+'/'+label.slice(0,4),value:stats(arr).media})).filter(pt=>pt.value!=null);chart(points,'Evolução mensal do público','media')}
 
-const APP_VERSION=115;
+const APP_VERSION=116;
 (()=>{
   let bannerShown=false;
   let checking=false;

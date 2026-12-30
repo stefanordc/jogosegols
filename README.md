@@ -115,3 +115,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 ### Versão 115
 - Sanitização de `numero_camisa` estendida também à resolução manual de jogadores pendentes (`resolveMissingEntry` e vínculo manual).
 - Adicionado `_headers` (Netlify) sem cache para `index.html` e detector automático de nova versão com botão **Atualizar agora**, evitando que abas abertas continuem executando versões antigas em memória.
+
+### Versão 116
+- **Cadastro automático de estádio**: quando o estádio informado na importação em sequência, colagem individual ou formulário não existir no cadastro, ele é registrado automaticamente no Supabase (vinculado ao clube mandante, com o país do clube e capacidade inicial baseada no público da partida) e reutilizado nas partidas seguintes sem interromper o salvamento automático.
