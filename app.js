@@ -1286,6 +1286,27 @@ let data=Object.fromEntries(tables.map(t=>[t,[]])), page='home', reg='campeonato
 let pendingBgSaves=0, optimisticSeq=0, bgSaveErrors=[], activePlayersView=null, pendingFormRestore=null, pendingGameRestore=null;
 let lastInsertedGame=null, returnToGameFormAfterEdit=false, editingBatchItemIndex=null;
 const inFlightGameSaves=new Map(), resolvedGameIds=new Map(), failedGameSaveErrIds=new Map();
+const yieldMacrotask=(()=>{
+  if(typeof MessageChannel==='function'){
+    const ch=new MessageChannel();
+    const queue=[];
+    ch.port1.onmessage=()=>{
+      const fn=queue.shift();
+      if(fn)fn();
+    };
+    return ()=>new Promise(r=>{
+      queue.push(r);
+      ch.port2.postMessage(null);
+    });
+  }
+  return ()=>new Promise(r=>setTimeout(r,0));
+})();
+const withBackgroundKeepAlive=fn=>{
+  if(typeof navigator!=='undefined'&&navigator.locks&&typeof navigator.locks.request==='function'){
+    return navigator.locks.request(`jg-batch-save-${++optimisticSeq}`,()=>fn());
+  }
+  return fn();
+};
 const BG_SAVE_CONCURRENCY=4;
 let activeBgSaves=0, bgSaveQueue=[];
 function drainBgSaveQueue(){
@@ -5781,7 +5802,7 @@ function cadastros(){
         pasteCtrl.clear();
         if(!(canPinPlayer&&pins.jogadores_clube))clubCombo.clear(false);
         if(auto){
-          setTimeout(()=>{if(form.isConnected)quickPaste?.loadCurrentQueueItem({prefix,autoSave:true})},0);
+          yieldMacrotask().then(()=>{if(form.isConnected)quickPaste?.loadCurrentQueueItem({prefix,autoSave:true})});
         }else{
           quickPaste?.loadCurrentQueueItem({prefix,autoSave:true});
         }
@@ -8172,8 +8193,10 @@ const batchProgressUI=(()=>{
     remEl=overlayEl.querySelector('[data-bs-rem]');
     logEl=overlayEl.querySelector('[data-bs-log]');
   };
+  let prevDocTitle=null;
   const open=({title='Salvando jogos em sequência…',subtitle='Acompanhe o progresso em tempo real. Para somente se houver divergência.',currentLabel='Preparando…',total=0,saved=0,dbConfirmed=0,dbTotal=0,skipped=0,remaining=0}={})=>{
     ensure();
+    if(prevDocTitle===null)prevDocTitle=document.title||'Jogos e Gols';
     logs=[];
     if(logEl)logEl.innerHTML='';
     titleEl.textContent=title;
@@ -8195,6 +8218,7 @@ const batchProgressUI=(()=>{
     dbEl.textContent=`${fmt(dbConfirmed)}/${fmt(dbTotal)}`;
     skippedEl.textContent=fmt(skipped);
     remEl.textContent=fmt(Math.max(0,remaining));
+    document.title=safeTotal>0?`(${safeDone}/${safeTotal} · ${percent}%) ${prevDocTitle||'Jogos e Gols'}`:`Salvando… · ${prevDocTitle||'Jogos e Gols'}`;
     if(logEntry){
       logs.unshift(logEntry);
       if(logs.length>12)logs.length=12;
@@ -8211,15 +8235,41 @@ const batchProgressUI=(()=>{
       overlayEl.remove();
       overlayEl=null;
     }
+    if(prevDocTitle!==null){
+      document.title=prevDocTitle;
+      prevDocTitle=null;
+    }
     logs=[];
   };
   return {open,update,close};
 })();
-const nextPaintFrame=()=>new Promise(r=>{
-  if(typeof requestAnimationFrame==='function')requestAnimationFrame(()=>setTimeout(r,0));
-  else setTimeout(r,0);
-});
-async function runAutoSavePassOnBatchQueue(queue,{startIndex=0,stopOnDivergence=true,onProgress=null,showOverlay=true,initialSkippedCount=0,overlayTitle='Salvando jogos em sequência…',overlaySubtitle='Acompanhe o progresso em tempo real. Para somente se houver divergência.'}={}){
+const nextPaintFrame=()=>{
+  if(document.hidden||typeof requestAnimationFrame!=='function')return yieldMacrotask();
+  return new Promise(r=>{
+    let done=false;
+    let rafId=0;
+    let fallbackTimer=0;
+    const finish=()=>{
+      if(done)return;
+      done=true;
+      if(rafId)cancelAnimationFrame(rafId);
+      if(fallbackTimer)clearTimeout(fallbackTimer);
+      document.removeEventListener('visibilitychange',onVis);
+      r();
+    };
+    const onVis=()=>{if(document.hidden)finish()};
+    document.addEventListener('visibilitychange',onVis);
+    fallbackTimer=setTimeout(finish,50);
+    rafId=requestAnimationFrame(()=>{
+      rafId=0;
+      yieldMacrotask().then(finish);
+    });
+  });
+};
+function runAutoSavePassOnBatchQueue(queue,opts={}){
+  return withBackgroundKeepAlive(()=>runAutoSavePassOnBatchQueueInner(queue,opts));
+}
+async function runAutoSavePassOnBatchQueueInner(queue,{startIndex=0,stopOnDivergence=true,onProgress=null,showOverlay=true,initialSkippedCount=0,overlayTitle='Salvando jogos em sequência…',overlaySubtitle='Acompanhe o progresso em tempo real. Para somente se houver divergência.'}={}){
   if(!queue?.items?.length)return {autoSavedCount:0,skippedInPass:0,remainingPending:0,lastSummary:'',stoppedAtIndex:-1};
   const total=queue.items.length;
   const baseSaved=queue.items.filter(it=>it.status==='saved').length;
@@ -8352,7 +8402,7 @@ async function runAutoSavePassOnBatchQueue(queue,{startIndex=0,stopOnDivergence=
         currentLabel:`Todos os ${savedPromises.length} ${savedPromises.length===1?'jogo confirmado':'jogos confirmados'} no banco!`,
         ...calcStats()
       });
-      await new Promise(r=>setTimeout(r,220));
+      if(!document.hidden)await new Promise(r=>setTimeout(r,220));
     }
     return {autoSavedCount,skippedInPass,remainingPending,lastSummary,stoppedAtIndex};
   }finally{
@@ -14952,7 +15002,7 @@ function desempenho(){
 }
 function home(){content.innerHTML='';const active=realizedGames();let s=stats(active);metrics([['Partidas',fmt(s.jogos)],['Clubes',fmt(data.clubes.length)],['Campeonatos',fmt(data.campeonatos.length)],['Estádios',fmt(data.estadios.length)],['Público total',fmt(s.total)],['Média ocupação',s.ocupCount?pct(s.ocup):'—']]);const p=panel('<h2>Seu espaço de análise</h2><p>Cadastre campeonatos, clubes e estádios antes de registrar partidas. Os indicadores são calculados apenas com seus registros reais.</p><div class="actions"><button data-go="cadastros">Cadastrar dados</button><button class="secondary" data-go="jogos">Registrar partida</button></div>');p.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>navigate(b.dataset.go));let points=[...group(active,j=>j.data.slice(0,7))].sort(([a],[b])=>a.localeCompare(b)).map(([label,arr])=>({label:label.slice(5)+'/'+label.slice(0,4),value:stats(arr).media})).filter(pt=>pt.value!=null);chart(points,'Evolução mensal do público','media')}
 
-const APP_VERSION=116;
+const APP_VERSION=117;
 (()=>{
   let bannerShown=false;
   let checking=false;

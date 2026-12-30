@@ -118,3 +118,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 116
 - **Cadastro automático de estádio**: quando o estádio informado na importação em sequência, colagem individual ou formulário não existir no cadastro, ele é registrado automaticamente no Supabase (vinculado ao clube mandante, com o país do clube e capacidade inicial baseada no público da partida) e reutilizado nas partidas seguintes sem interromper o salvamento automático.
+
+### Versão 117
+- **Salvamento contínuo em segundo plano (outras abas)**: removido o travamento causado por `requestAnimationFrame` quando a aba fica em segundo plano; agora o loop usa `MessageChannel` sem throttling, guarda de `visibilitychange`, Web Lock (`navigator.locks`) para evitar congelamento da aba pelo navegador e exibe o progresso em tempo real também no título da aba.
