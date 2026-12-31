@@ -8,6 +8,7 @@ const tables=[...coreTables,...extendedTables,...futureTables];
 const CAMP_FORMATS=[{value:'mata_mata',label:'Mata-mata'},{value:'pontos_corridos',label:'Pontos corridos'},{value:'misto',label:'Misto'}];
 const CAMP_SEASON_FORMATS=[{value:'europeu',label:'Europeu (2026/2027)'},{value:'latino',label:'Latino (2026)'}];
 const CAMP_LINEUP_MODES=[{value:'todos',label:'Todos os times'},{value:'com_elenco',label:'Somente clubes com elenco cadastrado'}];
+const CAMP_CLUB_COUNTRY_MODES=[{value:'mesmo_pais',label:'Somente do país do campeonato'},{value:'outro_pais',label:'Permitir clubes de outro país'}];
 function normalizeCampFormat(formato){
   if(formato==='mata_mata'||formato==='pontos_corridos'||formato==='misto')return formato;
   if(formato==='fases')return 'misto';
@@ -40,6 +41,13 @@ function campOnlySquadLineups(campOrId){
 }
 function campLineupModeLabel(campOrId){
   return campOnlySquadLineups(campOrId)?'Somente com elenco':'Todos os times';
+}
+function campAllowsOtherCountryClubs(campOrId){
+  const camp=resolveCampObj(campOrId);
+  return Boolean(camp?.permitir_clubes_outro_pais);
+}
+function campClubCountryLabel(campOrId){
+  return campAllowsOtherCountryClubs(campOrId)?'Outros países':'Mesmo país';
 }
 function clubHasRegisteredSquad(clubId){
   if(!clubId)return false;
@@ -3106,7 +3114,7 @@ const COUNTRY_HINT_MAP={
   franca:'franca',france:'franca',fra:'franca',
   alemanha:'alemanha',germany:'alemanha',ale:'alemanha',ger:'alemanha'
 };
-function clubMatchesCampCountry(club,camp){
+function clubMatchesCampNativeCountry(club,camp){
   if(!club||!camp)return true;
   const campCountry=normalizeText(camp.pais);
   if(!campCountry||WORLD_REGIONS.has(campCountry))return true;
@@ -3116,6 +3124,11 @@ function clubMatchesCampCountry(club,camp){
   const regionSet=REGION_COUNTRIES[campCountry];
   if(regionSet)return regionSet.has(clubCountry);
   return false;
+}
+function clubMatchesCampCountry(club,camp){
+  if(!club||!camp)return true;
+  if(campAllowsOtherCountryClubs(camp))return true;
+  return clubMatchesCampNativeCountry(club,camp);
 }
 function extractClubCountryHint(rawName){
   const tokens=normalizePlayerKey(rawName).split(' ').filter(Boolean);
@@ -3212,7 +3225,7 @@ function matchClubByPastedName(clubName,clubList,opts={}){
   const camp=opts?.camp?resolveCampObj(opts.camp):null;
   const countryFiltered=camp?clubList.filter(c=>clubMatchesCampCountry(get('clubes',c.id)||c,camp)):clubList;
   const campCountryNorm=camp?normalizeText(camp.pais):'';
-  const isStrictCampRegion=Boolean(camp&&campCountryNorm&&!WORLD_REGIONS.has(campCountryNorm));
+  const isStrictCampRegion=Boolean(camp&&!campAllowsOtherCountryClubs(camp)&&campCountryNorm&&!WORLD_REGIONS.has(campCountryNorm));
   const pool=countryFiltered.length?countryFiltered:(isStrictCampRegion?[]:clubList);
   if(!pool.length)return null;
   const savedAliasId=opts?.aliases?.[key]||readClubAliases()[key];
@@ -4399,7 +4412,8 @@ function matchClubOptions(campId,excludeId){
   };
   if(!camp)return attachCountryDisplay(options('clubes',x=>x.id!==excludeId),false);
   const campCountry=normalizeText(camp.pais);
-  const isKnownRegion=Boolean(REGION_COUNTRIES[campCountry]||WORLD_REGIONS.has(campCountry));
+  const allowsOtherCountries=campAllowsOtherCountryClubs(camp);
+  const isKnownRegion=Boolean(allowsOtherCountries||REGION_COUNTRIES[campCountry]||WORLD_REGIONS.has(campCountry));
   const compatible=options('clubes',x=>clubMatchesCampCountry(x,camp));
   const base=(!compatible.length&&!isKnownRegion&&campAllowsUnregisteredClub(camp))?options('clubes'):compatible;
   const list=excludeId?base.filter(x=>x.id!==excludeId):base;
@@ -5864,6 +5878,7 @@ function cadastros(){
   const initialCampFormat=camp?normalizeCampFormat(x.formato):'pontos_corridos';
   const initialSeasonFormat=camp?(edit?campSeasonFormat(x):''):'';
   const initialLineupMode=camp?(edit?campLineupMode(x):''):'';
+  const initialAllowOtherCountry=camp?(edit?campAllowsOtherCountryClubs(x):false):false;
   const initialImportLineup=club?(edit?clubImportsLineup(x):true):true;
   const clubLineupMarkup=club?`
     <div class="camp-format-section">
@@ -5898,6 +5913,15 @@ function cadastros(){
         ${CAMP_LINEUP_MODES.map(opt=>`<label class="camp-format-check"><input type="radio" name="camp_escalacao_modo" value="${esc(opt.value)}" ${initialLineupMode===opt.value?'checked':''}><span>${esc(opt.label)}</span></label>`).join('')}
       </div>
       <p class="camp-rule-note" data-camp-lineup-note ${initialLineupMode==='com_elenco'?'':'hidden'}>Clubes sem elenco cadastrado não terão escalação buscada nem exigida. Se o clube não tiver cadastro, será preenchido apenas o nome encontrado e o estádio virá direto sem buscar cadastro; para clubes sem elenco cadastrado, o estádio informado também será aceito pelo nome caso não tenha cadastro.</p>
+    </div>
+    <div class="camp-format-section">
+      <div class="camp-format-head">
+        <span class="camp-format-title">Clubes de outros países</span>
+        <small>Defina se o campeonato aceita somente clubes do país informado ou também clubes de outros países (ex.: MLS com clubes do Canadá).</small>
+      </div>
+      <div class="camp-format-checks">
+        ${CAMP_CLUB_COUNTRY_MODES.map(opt=>`<label class="camp-format-check"><input type="radio" name="camp_clubes_outro_pais" value="${esc(opt.value)}" ${(initialAllowOtherCountry?'outro_pais':'mesmo_pais')===opt.value?'checked':''}><span>${esc(opt.label)}</span></label>`).join('')}
+      </div>
     </div>
     <div class="camp-format-section">
       <div class="camp-format-head">
@@ -5959,6 +5983,7 @@ function cadastros(){
     let selectedFormat=initialCampFormat;
     let selectedSeasonFormat=initialSeasonFormat;
     let selectedLineupMode=initialLineupMode;
+    let selectedAllowOtherCountry=initialAllowOtherCountry;
     let ruleSeq=0;
     let phaseRules=edit
       ?championshipPhaseRules(edit).map(r=>({
@@ -5972,6 +5997,7 @@ function cadastros(){
     let draftPhases=[];
     const seasonFormatRadios=[...p.querySelectorAll('input[name="camp_formato_temporada"]')];
     const lineupModeRadios=[...p.querySelectorAll('input[name="camp_escalacao_modo"]')];
+    const otherCountryRadios=[...p.querySelectorAll('input[name="camp_clubes_outro_pais"]')];
     const lineupNoteEl=p.querySelector('[data-camp-lineup-note]');
     const formatChecks=[...p.querySelectorAll('input[name="camp_formato"]')];
     const phasesPanel=p.querySelector('[data-camp-phases]');
@@ -6005,6 +6031,11 @@ function cadastros(){
       r.onchange=()=>{
         if(r.checked)selectedLineupMode=r.value;
         if(lineupNoteEl)lineupNoteEl.hidden=selectedLineupMode!=='com_elenco';
+      };
+    });
+    otherCountryRadios.forEach(r=>{
+      r.onchange=()=>{
+        if(r.checked)selectedAllowOtherCountry=r.value==='outro_pais';
       };
     });
     paisInput.addEventListener('input',updateSeasonPlaceholder);
@@ -6191,6 +6222,7 @@ function cadastros(){
       getFormat:()=>selectedFormat,
       getSeasonFormat:()=>selectedSeasonFormat,
       getLineupMode:()=>selectedLineupMode,
+      getAllowOtherCountry:()=>selectedAllowOtherCountry,
       validateAndGetRules:()=>{
         if(!campSupportsPhases(selectedFormat))return {ok:true,rules:[]};
         const hasDraft=Boolean(seasonInput.value.trim()||phaseInput.value.trim()||draftPhases.length);
@@ -6253,7 +6285,8 @@ function cadastros(){
       const tbRes=campFormatCtrl.validateAndGetTiebreakers();
       if(!tbRes.ok)return notify(tbRes.error,true);
       const criterios_desempate=tbRes.rules.length?tbRes.rules.map(({ordem,criterio})=>({ordem,criterio})):null;
-      return save('campeonatos',{nome:f.nome,pais:f.pais,formato,formato_temporada:formatoTemporada,escalacao_modo:escalacaoModo,criterios_desempate,imagem:image},{phaseRules:res.rules});
+      const permitir_clubes_outro_pais=Boolean(campFormatCtrl.getAllowOtherCountry());
+      return save('campeonatos',{nome:f.nome,pais:f.pais,formato,formato_temporada:formatoTemporada,escalacao_modo:escalacaoModo,permitir_clubes_outro_pais,criterios_desempate,imagem:image},{phaseRules:res.rules});
     }
     if(club){
       const importar_escalacao=Boolean(form.elements.namedItem('importar_escalacao')?.checked);
@@ -6261,8 +6294,8 @@ function cadastros(){
     }
     save(reg,{nome:f.nome,pais:f.pais,imagem:image});
   };
-  const rows=data[reg].slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(x=>[(stadium?lazyImg(x,'estadios'):img(x))+esc(x.nome),esc(x.pais),...(club?[`<span class="format-pill ${clubImportsLineup(x)?'is-com_elenco':''}">${clubImportsLineup(x)?'Importar':'Manual'}</span>`]:[]),...(camp?[`<span class="format-pill">${esc(campSeasonFormatLabel(x))}</span>`,`<span class="format-pill ${campOnlySquadLineups(x)?'is-com_elenco':''}">${esc(campLineupModeLabel(x))}</span>`,`<span class="format-pill is-${esc(normalizeCampFormat(x.formato))}">${esc(campFormatLabel(x))}</span>`]:[]),...(stadium?[esc(stadiumClubsLabel(x)),fmt(x.capacidade)]:[]),(stadium&&outdatedGames(x).length?`<button type="button" data-sync-capacity="${esc(x.id)}">Atualizar jogos (${fmt(outdatedGames(x).length)})</button> `:'')+actions(x)]);
-  const list=table(['Nome','País',...(club?['Escalação']:[]),...(camp?['Temporada','Escalações','Formato']:[]),...(stadium?['Clubes mandantes','Capacidade']:[]),'Ações'],rows);
+  const rows=data[reg].slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(x=>[(stadium?lazyImg(x,'estadios'):img(x))+esc(x.nome),esc(x.pais),...(club?[`<span class="format-pill ${clubImportsLineup(x)?'is-com_elenco':''}">${clubImportsLineup(x)?'Importar':'Manual'}</span>`]:[]),...(camp?[`<span class="format-pill">${esc(campSeasonFormatLabel(x))}</span>`,`<span class="format-pill ${campOnlySquadLineups(x)?'is-com_elenco':''}">${esc(campLineupModeLabel(x))}</span>`,`<span class="format-pill ${campAllowsOtherCountryClubs(x)?'is-com_elenco':''}">${esc(campClubCountryLabel(x))}</span>`,`<span class="format-pill is-${esc(normalizeCampFormat(x.formato))}">${esc(campFormatLabel(x))}</span>`]:[]),...(stadium?[esc(stadiumClubsLabel(x)),fmt(x.capacidade)]:[]),(stadium&&outdatedGames(x).length?`<button type="button" data-sync-capacity="${esc(x.id)}">Atualizar jogos (${fmt(outdatedGames(x).length)})</button> `:'')+actions(x)]);
+  const list=table(['Nome','País',...(club?['Escalação']:[]),...(camp?['Temporada','Escalações','Clubes','Formato']:[]),...(stadium?['Clubes mandantes','Capacidade']:[]),'Ações'],rows);
   bindActions(list,reg);
   if(stadium)ensureImagesLoaded('estadios',data.estadios.map(s=>s.id));
   list.querySelectorAll('[data-sync-capacity]').forEach(b=>b.onclick=()=>syncStadiumCapacity(b.dataset.syncCapacity));
@@ -7442,10 +7475,18 @@ function inferCampForClubs(homeId,awayId,{rodadaRaw='',baseCampId=''}={}){
   const awayObj=awayId?get('clubes',awayId):null;
   if(!homeObj&&!awayObj)return '';
   const allCamps=data.campeonatos||[];
-  const compatible=allCamps.filter(c=>
-    (!homeObj||clubMatchesCampCountry(homeObj,c))
-    &&(!awayObj||clubMatchesCampCountry(awayObj,c))
+  const nativeCompatible=allCamps.filter(c=>
+    (!homeObj||clubMatchesCampNativeCountry(homeObj,c))
+    &&(!awayObj||clubMatchesCampNativeCountry(awayObj,c))
   );
+  const crossCountryCompatible=allCamps.filter(c=>{
+    if(!campAllowsOtherCountryClubs(c))return false;
+    if(baseCampId&&c.id===baseCampId)return true;
+    const homeNative=Boolean(homeObj&&clubMatchesCampNativeCountry(homeObj,c));
+    const awayNative=Boolean(awayObj&&clubMatchesCampNativeCountry(awayObj,c));
+    return homeNative||awayNative;
+  });
+  const compatible=nativeCompatible.length?nativeCompatible:crossCountryCompatible;
   if(!compatible.length)return '';
   if(compatible.length===1)return compatible[0].id;
   const diffCountry=Boolean(homeObj?.pais&&awayObj?.pais&&normalizeText(homeObj.pais)!==normalizeText(awayObj.pais));
@@ -15066,7 +15107,7 @@ function desempenho(){
 }
 function home(){content.innerHTML='';const active=realizedGames();let s=stats(active);metrics([['Partidas',fmt(s.jogos)],['Clubes',fmt(data.clubes.length)],['Campeonatos',fmt(data.campeonatos.length)],['Estádios',fmt(data.estadios.length)],['Público total',fmt(s.total)],['Média ocupação',s.ocupCount?pct(s.ocup):'—']]);const p=panel('<h2>Seu espaço de análise</h2><p>Cadastre campeonatos, clubes e estádios antes de registrar partidas. Os indicadores são calculados apenas com seus registros reais.</p><div class="actions"><button data-go="cadastros">Cadastrar dados</button><button class="secondary" data-go="jogos">Registrar partida</button></div>');p.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>navigate(b.dataset.go));let points=[...group(active,j=>j.data.slice(0,7))].sort(([a],[b])=>a.localeCompare(b)).map(([label,arr])=>({label:label.slice(5)+'/'+label.slice(0,4),value:stats(arr).media})).filter(pt=>pt.value!=null);chart(points,'Evolução mensal do público','media')}
 
-const APP_VERSION=118;
+const APP_VERSION=119;
 (()=>{
   let bannerShown=false;
   let checking=false;

@@ -124,3 +124,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 118
 - **Importação de escalação por clube** (`migration_clube_importar_escalacao.sql` / coluna `clubes.importar_escalacao`, marcada por padrão para todos os clubes): no cadastro/edição de clubes, o checkbox **Importar escalação ao colar jogos** controla se a escalação daquele clube é preenchida automaticamente pela colagem ou se deve ser sempre preenchida manualmente, independente do campeonato. Quando desmarcado, a sequência automática pausa no jogo exibindo o aviso de escalação manual sem preencher a escalação do clube pela colagem.
+
+### Versão 119
+- **Clubes de outros países por campeonato** (`migration_campeonato_clubes_outro_pais.sql` / coluna `campeonatos.permitir_clubes_outro_pais`): no cadastro/edição de campeonatos, é possível escolher entre **Somente do país do campeonato** (padrão) ou **Permitir clubes de outro país**, liberando a seleção, busca, vínculo e colagem (Jogos Realizados e Jogos Futuros) de clubes de qualquer país — já ativado para a **MLS** (ex.: clubes do Canadá).
