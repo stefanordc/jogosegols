@@ -158,3 +158,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 127
 - **Logo do site e favicon do navegador**: criada a identidade visual vetorial de **Jogos e Gols** (`logo.svg` + `favicon.png`) combinando trave com rede, bola entrando no ângulo e barras de analytics na paleta esmeralda do sistema, aplicada na barra lateral do aplicativo e no ícone da aba/favoritos do navegador.
+
+### Versão 128
+- **Filtros interdependentes em todo o site**: cada filtro agora restringe automaticamente as opções disponíveis nos demais filtros da tela com base nos registros compatíveis (por exemplo, ao selecionar **MLS** em **Jogos Realizados**, **Jogos Futuros**, **Jogos Adiados**, **Análise de público**, **Desempenho**, **Clubes** ou **Jogadores**, o campo **Clube** exibe somente clubes que disputam a MLS, e o mesmo vale para Campeonatos, Anos/Temporadas, Rodadas, Países, Nacionalidades, Posições e Cadastros).
