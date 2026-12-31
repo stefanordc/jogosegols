@@ -121,3 +121,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 117
 - **Salvamento contínuo em segundo plano (outras abas)**: removido o travamento causado por `requestAnimationFrame` quando a aba fica em segundo plano; agora o loop usa `MessageChannel` sem throttling, guarda de `visibilitychange`, Web Lock (`navigator.locks`) para evitar congelamento da aba pelo navegador e exibe o progresso em tempo real também no título da aba.
+
+### Versão 118
+- **Importação de escalação por clube** (`migration_clube_importar_escalacao.sql` / coluna `clubes.importar_escalacao`, marcada por padrão para todos os clubes): no cadastro/edição de clubes, o checkbox **Importar escalação ao colar jogos** controla se a escalação daquele clube é preenchida automaticamente pela colagem ou se deve ser sempre preenchida manualmente, independente do campeonato. Quando desmarcado, a sequência automática pausa no jogo exibindo o aviso de escalação manual sem preencher a escalação do clube pela colagem.
