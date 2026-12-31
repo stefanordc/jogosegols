@@ -24,7 +24,11 @@ th.sort-active .sort-icon{opacity:1}
 .context-badge img{width:20px;height:20px;object-fit:contain}
 .page-toolbar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:18px}
 .page-toolbar h2{margin:0}
-.positions-row{display:grid;grid-template-columns:repeat(2,minmax(0,260px));gap:15px;margin-top:15px;padding-top:15px;border-top:1px solid var(--line)}
+.positions-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,215px));gap:15px;margin-top:15px;padding-top:15px;border-top:1px solid var(--line)}
+.positions-row [hidden]{display:none}
+.penalty-tag{display:block;font-size:11px;color:var(--accent);font-weight:600;margin-top:2px;white-space:nowrap}
+.gd-penalty-bar{margin-top:10px;padding:9px 14px;border:1px solid var(--accent);border-radius:10px;background:var(--surface2);text-align:center;font-size:13px;color:var(--text)}
+.gd-penalty-bar strong{color:var(--accent)}
 .lineup-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:18px;align-items:start}
 .team-panel{background:var(--surface);border:1px solid var(--line);border-radius:13px;padding:20px;box-shadow:0 5px 24px #0000000b;min-width:0}
 .team-header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--line)}

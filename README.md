@@ -135,3 +135,7 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
   - **Clubes**: filtros digitáveis em tempo real por **País**, **Campeonato** e **Nome do clube**, com paginação de **20 em 20**.
   - **Estádios**: filtros digitáveis em tempo real por **País**, **Clube** e **Nome do estádio**, com paginação de **20 em 20**.
   - **Jogadores**: filtros digitáveis em tempo real por **Clube**, **Nacionalidade**, **Posição** e **Nome do jogador**.
+
+### Versão 121
+- **Editar jogador cadastrado direto na resolução da escalação**: no painel de jogadores não identificados, o botão **Editar cadastrado** (e a alternância dentro de **Vincular existente**) permite pesquisar e editar um jogador já cadastrado no modal sem sair da partida, corrigindo eventuais erros do cadastro anterior e inserindo o jogador automaticamente na escalação ao salvar.
+- **Disputa de pênaltis** (`migration_penaltis.sql` / `jogos.penaltis`, `gols_penalti_casa`, `gols_penalti_fora`, `vencedor_penaltis_id`): adicionado o campo **Pênaltis** (`Não` por padrão / `Sim`) após a posição do visitante; quando `Sim`, exibe **Gols Pênalti Casa** e **Gols Pênalti Fora** e define o **Vencedor nos pênaltis** de forma independente do vencedor do jogo no tempo normal.
