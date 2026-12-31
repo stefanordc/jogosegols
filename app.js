@@ -69,10 +69,8 @@ function sideRequiresLineup(campOrId,clubId){
   if(!campOnlySquadLineups(campOrId))return true;
   return clubHasRegisteredSquad(clubId);
 }
-function campAllowsUnregisteredClub(campOrFormat){
-  if(campOrFormat&&typeof campOrFormat==='object'&&campOnlySquadLineups(campOrFormat))return true;
-  const f=typeof campOrFormat==='string'?campOrFormat:campOrFormat?.formato;
-  return f==='mata_mata'||f==='misto';
+function campAllowsUnregisteredClub(){
+  return false;
 }
 function classifyTiebreakerCriterion(text){
   const n=normalizeText(text);
@@ -5999,7 +5997,7 @@ function cadastros(){
       <div class="camp-format-checks">
         ${CAMP_LINEUP_MODES.map(opt=>`<label class="camp-format-check"><input type="radio" name="camp_escalacao_modo" value="${esc(opt.value)}" ${initialLineupMode===opt.value?'checked':''}><span>${esc(opt.label)}</span></label>`).join('')}
       </div>
-      <p class="camp-rule-note" data-camp-lineup-note ${initialLineupMode==='com_elenco'?'':'hidden'}>Clubes sem elenco cadastrado não terão escalação buscada nem exigida. Se o clube não tiver cadastro, será preenchido apenas o nome encontrado e o estádio virá direto sem buscar cadastro; para clubes sem elenco cadastrado, o estádio informado também será aceito pelo nome caso não tenha cadastro.</p>
+      <p class="camp-rule-note" data-camp-lineup-note ${initialLineupMode==='com_elenco'?'':'hidden'}>Todos os clubes precisam estar cadastrados (ou vinculados). Clubes cadastrados sem elenco não terão escalação buscada nem exigida.</p>
     </div>
     <div class="camp-format-section">
       <div class="camp-format-head">
@@ -8020,20 +8018,28 @@ function resolveBatchGamePrefill(item,queue){
   // Verifica se o confronto já existe em Jogos Realizados (com ou sem escalação)
   let existingGame=null, duplicateGame=null;
   const squadOnlyCamp=campOnlySquadLineups(campId);
-  const hasMatchup=Boolean((casaId||casaNome)&&(foraId||foraNome)&&(squadOnlyCamp||casaId||foraId));
+  const hasMatchup=Boolean((casaId||casaNome)&&(foraId||foraNome));
   if(hasMatchup&&item.data){
     const filled=gamesWithLineupSet();
-    const sameSide=(gId,gName,tId,tName)=>{
+    const savedAliasesMap=readClubAliases();
+    const sameSide=(gId,gName,tId,tName,tRaw)=>{
       if(gId&&tId)return gId===tId;
       const gn=gId?name('clubes',gId):gName;
       const tn=tId?name('clubes',tId):tName;
-      return samePastedClubName(gn,tn);
+      if(samePastedClubName(gn,tn))return true;
+      if(!gId&&gName&&tRaw&&samePastedClubName(gName,tRaw))return true;
+      if(!gId&&gName&&tId){
+        const gKey=normalizePlayerKey(gName);
+        const gAlias=queue?.clubAliases?.[gKey]||savedAliasesMap[gKey];
+        if(gAlias&&gAlias===tId)return true;
+      }
+      return false;
     };
     let found=(data.jogos||[]).find(j=>
       (!campId||j.campeonato_id===campId)
       &&j.data===item.data
-      &&sameSide(j.casa_id,j.casa_nome,casaId,casaNome)
-      &&sameSide(j.fora_id,j.fora_nome,foraId,foraNome)
+      &&sameSide(j.casa_id,j.casa_nome,casaId,casaNome,rawHomeName)
+      &&sameSide(j.fora_id,j.fora_nome,foraId,foraNome,rawAwayName)
     );
     if(!found&&campId){
       const campObj=get('campeonatos',campId);
@@ -8043,16 +8049,16 @@ function resolveBatchGamePrefill(item,queue){
       found=(data.jogos||[]).find(j=>
         j.campeonato_id===campId
         &&canonicalSeasonKey(gameSeason(j))===seasonKey
-        &&sameSide(j.casa_id,j.casa_nome,casaId,casaNome)
-        &&sameSide(j.fora_id,j.fora_nome,foraId,foraNome)
+        &&sameSide(j.casa_id,j.casa_nome,casaId,casaNome,rawHomeName)
+        &&sameSide(j.fora_id,j.fora_nome,foraId,foraNome,rawAwayName)
         &&(!supportsPhases||isoDateDiffDays(j.data,item.data)<=3||(explicitRKey&&roundKey(j.rodada)===explicitRKey))
       );
     }
     if(!found&&!campId){
       const closeHits=(data.jogos||[]).filter(j=>
         isoDateDiffDays(j.data,item.data)<=3
-        &&sameSide(j.casa_id,j.casa_nome,casaId,casaNome)
-        &&sameSide(j.fora_id,j.fora_nome,foraId,foraNome)
+        &&sameSide(j.casa_id,j.casa_nome,casaId,casaNome,rawHomeName)
+        &&sameSide(j.fora_id,j.fora_nome,foraId,foraNome,rawAwayName)
       );
       if(closeHits.length===1)found=closeHits[0];
     }
@@ -8060,9 +8066,25 @@ function resolveBatchGamePrefill(item,queue){
       if(!campId)campId=found.campeonato_id||'';
       const postponed=isGamePostponed(found,filled);
       const hasScore=found.gols_casa!=null&&found.gols_fora!=null;
-      if(postponed&&!filled.has(found.id)&&!found._pending)existingGame=found;
-      else if(filled.has(found.id)||hasScore||found._pending)duplicateGame=found;
-      else existingGame=found;
+      const existingLineupRows=(data.jogo_jogadores||[]).filter(r=>r.jogo_id===found.id);
+      const hasCasaLineup=existingLineupRows.some(r=>r.lado==='casa');
+      const hasForaLineup=existingLineupRows.some(r=>r.lado==='fora');
+      const effCasaId=casaId||found.casa_id||'';
+      const effForaId=foraId||found.fora_id||'';
+      const effCampObj=get('campeonatos',campId||found.campeonato_id);
+      const pastedHasCasa=Boolean(item.parsed?.sides?.casa?.starters?.length);
+      const pastedHasFora=Boolean(item.parsed?.sides?.fora?.starters?.length);
+      const casaNeedsNow=Boolean(effCasaId&&(!effCampObj||sideRequiresLineup(effCampObj,effCasaId)));
+      const foraNeedsNow=Boolean(effForaId&&(!effCampObj||sideRequiresLineup(effCampObj,effForaId)));
+      const missingUnregClub=!found.casa_id||!found.fora_id;
+      const missingSideLineup=(!hasCasaLineup&&casaNeedsNow&&pastedHasCasa)||(!hasForaLineup&&foraNeedsNow&&pastedHasFora);
+      if(found._pending){
+        duplicateGame=found;
+      }else if(missingUnregClub||missingSideLineup||(postponed&&!filled.has(found.id))||!hasScore){
+        existingGame=found;
+      }else{
+        duplicateGame=found;
+      }
     }
   }
 
@@ -8252,19 +8274,17 @@ async function evaluateAndPrepareAutoSave(item,queue,otherPendingItems=[]){
   const campId=prefill.campeonato_id||prefill.existingGame?.campeonato_id||'';
   const campObj=get('campeonatos',campId);
   if(!campObj)reasons.push('Campeonato não identificado.');
-  const roundTrim=String(prefill.rodada||prefill.existingGame?.rodada||'').trim();
+  const roundTrim=String(prefill.existingGame?.rodada||prefill.rodada||'').trim();
   if(!roundTrim)reasons.push('Rodada/fase não identificada.');
 
   const squadOnly=campObj?campOnlySquadLineups(campObj):false;
-  const allowUnreg=campObj?campAllowsUnregisteredClub(campObj):false;
   const casaId=prefill.casa_id||prefill.existingGame?.casa_id||null;
   const foraId=prefill.fora_id||prefill.existingGame?.fora_id||null;
   const casaNomeUnreg=casaId?null:String(prefill.casa_nome||item.casaRaw||item.parsed?.sides?.casa?.clubName||'').trim()||null;
   const foraNomeUnreg=foraId?null:String(prefill.fora_nome||item.foraRaw||item.parsed?.sides?.fora?.clubName||'').trim()||null;
 
-  if(!casaId&&!(allowUnreg&&casaNomeUnreg))reasons.push(`Mandante "${casaNomeUnreg||'Casa'}" não encontrado no cadastro.`);
-  if(!foraId&&!(allowUnreg&&foraNomeUnreg))reasons.push(`Visitante "${foraNomeUnreg||'Fora'}" não encontrado no cadastro.`);
-  if(!squadOnly&&!casaId&&!foraId)reasons.push('Nenhum dos clubes foi encontrado no cadastro.');
+  if(!casaId)reasons.push(`Mandante "${casaNomeUnreg||'Casa'}" não encontrado no cadastro — cadastre ou vincule a um clube cadastrado.`);
+  if(!foraId)reasons.push(`Visitante "${foraNomeUnreg||'Fora'}" não encontrado no cadastro — cadastre ou vincule a um clube cadastrado.`);
   if((casaId&&foraId&&casaId===foraId)||(!casaId&&!foraId&&casaNomeUnreg&&foraNomeUnreg&&samePastedClubName(casaNomeUnreg,foraNomeUnreg))){
     reasons.push('Mandante e visitante não podem ser o mesmo clube.');
   }
@@ -8307,15 +8327,20 @@ async function evaluateAndPrepareAutoSave(item,queue,otherPendingItems=[]){
 
   const casaNeedsLineup=campObj?sideRequiresLineup(campObj,casaId):Boolean(casaId);
   const foraNeedsLineup=campObj?sideRequiresLineup(campObj,foraId):Boolean(foraId);
-  const casaManualLineup=Boolean(casaId&&!clubImportsLineup(casaId));
-  const foraManualLineup=Boolean(foraId&&!clubImportsLineup(foraId));
+  const existingSideLineup=side=>editId?(data.jogo_jogadores||[]).filter(r=>r.jogo_id===editId&&r.lado===side):[];
+  const parsed=item.parsed;
+  const keepExistingSide={
+    casa:Boolean(editId&&existingSideLineup('casa').length>0&&(!parsed.sides.casa.starters.length||(casaId&&!clubImportsLineup(casaId)))),
+    fora:Boolean(editId&&existingSideLineup('fora').length>0&&(!parsed.sides.fora.starters.length||(foraId&&!clubImportsLineup(foraId))))
+  };
+  const casaManualLineup=Boolean(casaId&&!clubImportsLineup(casaId)&&!keepExistingSide.casa);
+  const foraManualLineup=Boolean(foraId&&!clubImportsLineup(foraId)&&!keepExistingSide.fora);
   if(casaManualLineup)reasons.push(`Mandante "${name('clubes',casaId)}" está configurado para escalação manual — preencha a escalação manualmente antes de salvar.`);
   if(foraManualLineup)reasons.push(`Visitante "${name('clubes',foraId)}" está configurado para escalação manual — preencha a escalação manualmente antes de salvar.`);
   const ignoreSides=[];
-  if(!casaNeedsLineup||casaManualLineup)ignoreSides.push('casa');
-  if(!foraNeedsLineup||foraManualLineup)ignoreSides.push('fora');
+  if(!casaNeedsLineup||casaManualLineup||keepExistingSide.casa)ignoreSides.push('casa');
+  if(!foraNeedsLineup||foraManualLineup||keepExistingSide.fora)ignoreSides.push('fora');
 
-  const parsed=item.parsed;
   const integrity=validatePastedLineupIntegrity(parsed,{casa:casaId||'',fora:foraId||''},{ignoreSides,campId});
   if(integrity.errors.length)reasons.push(...integrity.errors);
   if(integrity.warnings.length)reasons.push(...integrity.warnings);
@@ -8331,6 +8356,16 @@ async function evaluateAndPrepareAutoSave(item,queue,otherPendingItems=[]){
     const needsSide=side==='casa'?casaNeedsLineup:foraNeedsLineup;
     const isManualSide=side==='casa'?casaManualLineup:foraManualLineup;
     const clubId=side==='casa'?casaId:foraId;
+    if(keepExistingSide[side]&&editId){
+      existingSideLineup(side).forEach(r=>lineupRows.push({clube_id:r.clube_id||clubId,jogador_id:r.jogador_id,lado:side,tipo:r.tipo,substituido:Boolean(r.substituido),ordem:r.ordem,numero_camisa:sanitizeNullableInt(r.numero_camisa),minutos_jogados:sanitizeNullableInt(r.minutos_jogados)}));
+      (data.jogo_gols||[]).filter(r=>r.jogo_id===editId&&r.lado===side).forEach(r=>goalRows.push({clube_id:r.clube_id||clubId,jogador_id:r.jogador_id,lado:side,gols:r.gols}));
+      (data.jogo_assistencias||[]).filter(r=>r.jogo_id===editId&&r.lado===side).forEach(r=>assistRows.push({clube_id:r.clube_id||clubId,jogador_id:r.jogador_id,lado:side,assistencias:r.assistencias}));
+      (data.jogo_gol_eventos||[]).filter(r=>r.jogo_id===editId&&r.lado===side).forEach(r=>goalEventRows.push({clube_id:r.clube_id||clubId,lado:side,autor_id:r.autor_id,assistente_id:r.assistente_id||null,ordem:r.ordem,minuto:r.minuto??null}));
+      formations[side]=side==='casa'?(prefill.existingGame?.formacao_casa||null):(prefill.existingGame?.formacao_fora||null);
+      coachIds[side]=side==='casa'?(prefill.existingGame?.tecnico_casa_id||null):(prefill.existingGame?.tecnico_fora_id||null);
+      ownGoalsBySide[side]=Number(side==='casa'?prefill.existingGame?.gols_contra_casa:prefill.existingGame?.gols_contra_fora)||0;
+      continue;
+    }
     if(!needsSide||!clubId||isManualSide)continue;
     const label=side==='casa'?'Mandante':'Visitante';
     const bucket=parsed.sides[side];
@@ -9135,7 +9170,7 @@ function renderRealizedGamesTab(filled){
 function evaluateFutureStaging(staging){
   const camp=get('campeonatos',staging.campeonato_id);
   const isMisto=camp?.formato==='misto';
-  const allowUnregistered=campOnlySquadLineups(camp);
+  const allowUnregistered=false;
   const countryClubs=matchClubOptions(staging.campeonato_id);
   const candidateClubs=countryClubs.length?countryClubs:options('clubes');
   const clubById=new Map(candidateClubs.map(c=>[c.id,c]));
@@ -9752,7 +9787,7 @@ function renderGameForm(){
   const autoPosFora=batchPosAuto?.ok?batchPosAuto.posFora:null;
   const x=restored?.gamePayload
     || (editedGameObj?(editedGameObj.adiado&&editedGameObj.data_estimada?{...editedGameObj,data:String(editedGameObj.data_estimada).slice(0,10)}:editedGameObj):null)
-    || (batchPrefill?.existingGame?{...batchPrefill.existingGame,data:batchPrefill.data||batchPrefill.existingGame.data,estadio_id:batchPrefill.estadio_id||batchPrefill.existingGame.estadio_id,estadio_nome:(batchPrefill.estadio_id||batchPrefill.existingGame.estadio_id)?null:(batchPrefill.estadio_nome||batchPrefill.existingGame.estadio_nome||''),arbitro_id:batchPrefill.arbitro_id||batchPrefill.existingGame.arbitro_id||'',arbitroRaw:batchPrefill.arbitroRaw||'',publico:batchPrefill.publico!=null?batchPrefill.publico:batchPrefill.existingGame.publico,gols_casa:batchPrefill.existingGame.gols_casa!=null?batchPrefill.existingGame.gols_casa:batchPrefill.gols_casa,gols_fora:batchPrefill.existingGame.gols_fora!=null?batchPrefill.existingGame.gols_fora:batchPrefill.gols_fora,posicao_casa:batchPrefill.existingGame.posicao_casa??autoPosCasa,posicao_fora:batchPrefill.existingGame.posicao_fora??autoPosFora}:null)
+    || (batchPrefill?.existingGame?{...batchPrefill.existingGame,casa_id:batchPrefill.casa_id||batchPrefill.existingGame.casa_id,fora_id:batchPrefill.fora_id||batchPrefill.existingGame.fora_id,casa_nome:(batchPrefill.casa_id||batchPrefill.existingGame.casa_id)?null:(batchPrefill.casa_nome||batchPrefill.existingGame.casa_nome||''),fora_nome:(batchPrefill.fora_id||batchPrefill.existingGame.fora_id)?null:(batchPrefill.fora_nome||batchPrefill.existingGame.fora_nome||''),data:batchPrefill.data||batchPrefill.existingGame.data,estadio_id:batchPrefill.estadio_id||batchPrefill.existingGame.estadio_id,estadio_nome:(batchPrefill.estadio_id||batchPrefill.existingGame.estadio_id)?null:(batchPrefill.estadio_nome||batchPrefill.existingGame.estadio_nome||''),arbitro_id:batchPrefill.arbitro_id||batchPrefill.existingGame.arbitro_id||'',arbitroRaw:batchPrefill.arbitroRaw||'',publico:batchPrefill.publico!=null?batchPrefill.publico:batchPrefill.existingGame.publico,gols_casa:batchPrefill.existingGame.gols_casa!=null?batchPrefill.existingGame.gols_casa:batchPrefill.gols_casa,gols_fora:batchPrefill.existingGame.gols_fora!=null?batchPrefill.existingGame.gols_fora:batchPrefill.gols_fora,posicao_casa:batchPrefill.existingGame.posicao_casa??autoPosCasa,posicao_fora:batchPrefill.existingGame.posicao_fora??autoPosFora}:null)
     || (batchPrefill?{campeonato_id:batchPrefill.campeonato_id,rodada:batchPrefill.rodada,casa_id:batchPrefill.casa_id,fora_id:batchPrefill.fora_id,casa_nome:batchPrefill.casa_nome,fora_nome:batchPrefill.fora_nome,estadio_id:batchPrefill.estadio_id,estadio_nome:batchPrefill.estadio_nome,arbitro_id:batchPrefill.arbitro_id,arbitroRaw:batchPrefill.arbitroRaw,publico:batchPrefill.publico,gols_casa:batchPrefill.gols_casa,gols_fora:batchPrefill.gols_fora,posicao_casa:autoPosCasa,posicao_fora:autoPosFora,data:batchPrefill.data||defaultDate}:null)
     || (futurePrefill?{campeonato_id:futurePrefill.campeonato_id,rodada:futurePrefill.rodada,casa_id:futurePrefill.casa_id,casa_nome:futurePrefill.casa_nome,fora_id:futurePrefill.fora_id,fora_nome:futurePrefill.fora_nome,data:futurePrefill.data||defaultDate}:null)
     || {campeonato_id:pins.campeonato_id||(pasteModeInit==='batch'?filter.camp:''),rodada:pins.rodada,data:defaultDate};
@@ -11747,30 +11782,22 @@ function renderGameForm(){
   const isSideIgnored=side=>{
     const campObj=get('campeonatos',campCombo?.hidden.value);
     const thisId=side==='casa'?homeCombo.hidden.value:awayCombo.hidden.value;
-    const thisText=(side==='casa'?homeCombo.input.value:awayCombo.input.value).trim();
-    if(thisId&&!clubImportsLineup(thisId))return false;
-    if(campOnlySquadLineups(campObj)){
-      if(thisId)return !clubHasRegisteredSquad(thisId);
-      return Boolean(thisText);
-    }
-    if(!campAllowsUnregisteredClub(campObj))return false;
-    return Boolean(!thisId&&thisText);
+    if(!thisId)return false;
+    if(!clubImportsLineup(thisId))return false;
+    if(campOnlySquadLineups(campObj))return !clubHasRegisteredSquad(thisId);
+    return false;
   };
   const syncIgnoredPanels=()=>{
     const campObj=get('campeonatos',campCombo?.hidden.value);
     const squadOnly=campOnlySquadLineups(campObj);
-    const flexible=campAllowsUnregisteredClub(campObj);
     const campLabel=campObj?campFormatLabel(campObj):'';
     for(const side of ['casa','fora']){
       const comboRef=side==='casa'?homeCombo:awayCombo;
       const clubId=comboRef.hidden.value;
-      const freeName=comboRef.input.value.trim();
       if(clubId&&!clubImportsLineup(clubId)){
         sideControllers[side].setIgnoredState(name('clubes',clubId),campLabel,'manual');
       }else if(squadOnly&&clubId&&!clubHasRegisteredSquad(clubId)){
         sideControllers[side].setIgnoredState(name('clubes',clubId),campLabel,'no_squad');
-      }else if(flexible&&!clubId&&freeName){
-        sideControllers[side].setIgnoredState(freeName,campLabel,'unregistered');
       }else{
         sideControllers[side].setIgnoredState('',campLabel,'');
       }
@@ -11802,24 +11829,6 @@ function renderGameForm(){
         const awayOpts=clubChoices(homeCombo.hidden.value);
         const ma=matchBatchClubName([activeBatchItem.foraRaw,batchParsedSides.fora?.clubName],awayOpts,awayOpts,activeBatch.clubAliases,{camp:campObjNow});
         if(ma){automaticAway=false;awayCombo.choose(ma,false);homeCombo.validateSelection()}
-      }
-      if(isCurrentCampSquadOnly()){
-        if(!homeCombo.hidden.value&&!homeCombo.input.value.trim()){
-          const rawHome=(activeBatchItem.casaRaw||batchParsedSides.casa?.clubName||'').trim();
-          if(rawHome)homeCombo.setFreeText(rawHome);
-        }
-        if(!awayCombo.hidden.value&&!awayCombo.input.value.trim()){
-          const rawAway=(activeBatchItem.foraRaw||batchParsedSides.fora?.clubName||'').trim();
-          if(rawAway)awayCombo.setFreeText(rawAway);
-        }
-      }else if(currentCampAllowsUnregistered()){
-        if(homeCombo.hidden.value&&!awayCombo.hidden.value&&!awayCombo.input.value.trim()){
-          const rawAway=(activeBatchItem.foraRaw||batchParsedSides.fora?.clubName||'').trim();
-          if(rawAway)awayCombo.setFreeText(rawAway);
-        }else if(awayCombo.hidden.value&&!homeCombo.hidden.value&&!homeCombo.input.value.trim()){
-          const rawHome=(activeBatchItem.casaRaw||batchParsedSides.casa?.clubName||'').trim();
-          if(rawHome)homeCombo.setFreeText(rawHome);
-        }
       }
     }
     if(oldHome!==homeCombo.hidden.value){if(!activePastedStadiumRaw&&!isFreeStadiumAllowed())stadium.clear(false);if(automaticAway){awayCombo.clear(false);automaticAway=false;}}
@@ -12062,8 +12071,6 @@ function renderGameForm(){
     },
     onClear:()=>{batchAppliedSides.fora=false;automaticAway=false;homeCombo.validateSelection();sideControllers.fora.setClub('');syncIgnoredPanels();if(isBatchMode)updateBatchLineupStatusSummary();preview();checkPositionConflictsUI()}
   });
-  if(!x.casa_id&&x.casa_nome&&(!isBatchMode||isCurrentCampSquadOnly()||(currentCampAllowsUnregistered()&&x.fora_id)))homeCombo.setFreeText(x.casa_nome);
-  if(!x.fora_id&&x.fora_nome&&(!isBatchMode||isCurrentCampSquadOnly()||(currentCampAllowsUnregistered()&&x.casa_id)))awayCombo.setFreeText(x.fora_nome);
   syncIgnoredPanels();
   syncStadiumMode();
   if(!x.estadio_id&&x.estadio_nome&&isFreeStadiumAllowed())stadium.setFreeText(x.estadio_nome);
@@ -12169,14 +12176,10 @@ function renderGameForm(){
     if(!isBatchMode)return [];
     if(isCurrentCampSquadOnly()){
       const res=[];
-      if(!sideRequiresLineup(campCombo?.hidden.value,homeCombo.hidden.value))res.push('casa');
-      if(!sideRequiresLineup(campCombo?.hidden.value,awayCombo.hidden.value))res.push('fora');
+      if(homeCombo.hidden.value&&!sideRequiresLineup(campCombo?.hidden.value,homeCombo.hidden.value))res.push('casa');
+      if(awayCombo.hidden.value&&!sideRequiresLineup(campCombo?.hidden.value,awayCombo.hidden.value))res.push('fora');
       return res;
     }
-    if(!currentCampAllowsUnregistered())return [];
-    const hasHome=Boolean(homeCombo.hidden.value), hasAway=Boolean(awayCombo.hidden.value);
-    if(hasHome&&!hasAway)return ['fora'];
-    if(!hasHome&&hasAway)return ['casa'];
     return [];
   };
   updateBatchLineupStatusSummary=(extraWarnings=[])=>{
@@ -12586,67 +12589,28 @@ function renderGameForm(){
     }
     const ignoreSides=[];
     const ignoredClubNotes=[];
+    if((hasCasa||singleGame.casaRaw)&&!homeCombo.hidden.value){
+      pendingSinglePastedClubs={casa:singleGame.casaRaw||sides.casa.clubName||'',fora:!awayCombo.hidden.value?(singleGame.foraRaw||sides.fora.clubName||''):''};
+      renderMissingClubLinksPanel();
+      setLineupStatus(`Clube mandante (${singleGame.casaRaw||sides.casa.clubName||'Casa'}) não encontrado no cadastro. Cadastre o clube ou vincule abaixo para salvar permanentemente.`,true);
+      homeCombo.input.focus();
+      return;
+    }
+    if((hasFora||singleGame.foraRaw)&&!awayCombo.hidden.value){
+      pendingSinglePastedClubs={casa:'',fora:singleGame.foraRaw||sides.fora.clubName||''};
+      renderMissingClubLinksPanel();
+      setLineupStatus(`Clube visitante (${singleGame.foraRaw||sides.fora.clubName||'Fora'}) não encontrado no cadastro. Cadastre o clube ou vincule abaixo para salvar permanentemente.`,true);
+      awayCombo.input.focus();
+      return;
+    }
     if(squadOnly){
-      if(!homeCombo.hidden.value){
-        const rawHome=(homeCombo.input.value.trim()||singleGame.casaRaw||sides.casa.clubName||'').trim();
-        if(rawHome)homeCombo.setFreeText(rawHome);
-        sideControllers.casa.setClub('');
-        ignoreSides.push('casa');
-        if(rawHome)ignoredClubNotes.push(`Mandante "${rawHome}" não cadastrado — escalação e busca de estádio ignoradas`);
-      }else if(clubImportsLineup(homeCombo.hidden.value)&&!clubHasRegisteredSquad(homeCombo.hidden.value)){
+      if(homeCombo.hidden.value&&clubImportsLineup(homeCombo.hidden.value)&&!clubHasRegisteredSquad(homeCombo.hidden.value)){
         ignoreSides.push('casa');
         ignoredClubNotes.push(`Mandante "${name('clubes',homeCombo.hidden.value)}" sem elenco cadastrado — escalação ignorada`);
       }
-      if(!awayCombo.hidden.value){
-        const rawAway=(awayCombo.input.value.trim()||singleGame.foraRaw||sides.fora.clubName||'').trim();
-        if(rawAway)awayCombo.setFreeText(rawAway);
-        sideControllers.fora.setClub('');
-        ignoreSides.push('fora');
-        if(rawAway)ignoredClubNotes.push(`Visitante "${rawAway}" não cadastrado — escalação ignorada`);
-      }else if(clubImportsLineup(awayCombo.hidden.value)&&!clubHasRegisteredSquad(awayCombo.hidden.value)){
+      if(awayCombo.hidden.value&&clubImportsLineup(awayCombo.hidden.value)&&!clubHasRegisteredSquad(awayCombo.hidden.value)){
         ignoreSides.push('fora');
         ignoredClubNotes.push(`Visitante "${name('clubes',awayCombo.hidden.value)}" sem elenco cadastrado — escalação ignorada`);
-      }
-    }else if(isFlexibleCamp){
-      const casaReg=Boolean(homeCombo.hidden.value);
-      const foraReg=Boolean(awayCombo.hidden.value);
-      if(!casaReg&&!foraReg){
-        const casaHint=singleGame.casaRaw||sides.casa.clubName||'Casa';
-        const foraHint=singleGame.foraRaw||sides.fora.clubName||'Fora';
-        pendingSinglePastedClubs={casa:singleGame.casaRaw||sides.casa.clubName||'',fora:singleGame.foraRaw||sides.fora.clubName||''};
-        renderMissingClubLinksPanel();
-        setLineupStatus(`Nenhum dos clubes (${casaHint} ou ${foraHint}) foi encontrado no cadastro. Vincule abaixo para salvar permanentemente ou selecione ao menos um clube cadastrado.`,true);
-        homeCombo.input.focus();
-        return;
-      }
-      if((hasCasa||singleGame.casaRaw)&&!casaReg&&foraReg){
-        const rawHome=(homeCombo.input.value.trim()||singleGame.casaRaw||sides.casa.clubName||'').trim();
-        if(rawHome)homeCombo.setFreeText(rawHome);
-        sideControllers.casa.setClub('');
-        ignoreSides.push('casa');
-        ignoredClubNotes.push(`Mandante "${rawHome||'Casa'}" não cadastrado — escalação ignorada`);
-      }
-      if((hasFora||singleGame.foraRaw)&&!foraReg&&casaReg){
-        const rawAway=(awayCombo.input.value.trim()||singleGame.foraRaw||sides.fora.clubName||'').trim();
-        if(rawAway)awayCombo.setFreeText(rawAway);
-        sideControllers.fora.setClub('');
-        ignoreSides.push('fora');
-        ignoredClubNotes.push(`Visitante "${rawAway||'Fora'}" não cadastrado — escalação ignorada`);
-      }
-    }else{
-      if(hasCasa&&!homeCombo.hidden.value){
-        pendingSinglePastedClubs={casa:singleGame.casaRaw||sides.casa.clubName||'',fora:!awayCombo.hidden.value?(singleGame.foraRaw||sides.fora.clubName||''):''};
-        renderMissingClubLinksPanel();
-        setLineupStatus(`Clube mandante (${singleGame.casaRaw||sides.casa.clubName||'Casa'}) não encontrado. Vincule abaixo para salvar permanentemente.`,true);
-        homeCombo.input.focus();
-        return;
-      }
-      if(hasFora&&!awayCombo.hidden.value){
-        pendingSinglePastedClubs={casa:'',fora:singleGame.foraRaw||sides.fora.clubName||''};
-        renderMissingClubLinksPanel();
-        setLineupStatus(`Clube visitante (${singleGame.foraRaw||sides.fora.clubName||'Fora'}) não encontrado. Vincule abaixo para salvar permanentemente.`,true);
-        awayCombo.input.focus();
-        return;
       }
     }
     if(homeCombo.hidden.value&&!clubImportsLineup(homeCombo.hidden.value)&&!ignoreSides.includes('casa')){
@@ -12813,16 +12777,7 @@ function renderGameForm(){
       }
       if(!estadioId)return fail('Selecione o estádio na lista.');
     }
-    if(!isFlexibleCampSubmit){
-      if(!casaId||!foraId)return fail('Selecione campeonato, mandante, visitante e estádio nas listas.');
-    }else if(isSquadOnlySubmit){
-      if(!casaId&&!casaNomeUnreg)return fail('Informe o nome do clube mandante ou selecione um clube cadastrado.');
-      if(!foraId&&!foraNomeUnreg)return fail('Informe o nome do clube visitante ou selecione um clube cadastrado.');
-    }else{
-      if(!casaId&&!foraId)return fail('Selecione ao menos um clube cadastrado (mandante ou visitante).');
-      if(!casaId&&!casaNomeUnreg)return fail('Informe o nome do clube mandante ou selecione um clube cadastrado.');
-      if(!foraId&&!foraNomeUnreg)return fail('Informe o nome do clube visitante ou selecione um clube cadastrado.');
-    }
+    if(!casaId||!foraId)return fail('Selecione mandante e visitante cadastrados na lista. Todos os clubes precisam estar cadastrados.');
     if(casaId&&foraId&&casaId===foraId)return fail('O mandante e o visitante precisam ser diferentes.');
     const casaLabelSubmit=casaId?name('clubes',casaId):casaNomeUnreg;
     const foraLabelSubmit=foraId?name('clubes',foraId):foraNomeUnreg;
@@ -15703,7 +15658,7 @@ function desempenho(){
 }
 function home(){content.innerHTML='';const active=realizedGames();let s=stats(active);metrics([['Partidas',fmt(s.jogos)],['Clubes',fmt(data.clubes.length)],['Campeonatos',fmt(data.campeonatos.length)],['Estádios',fmt(data.estadios.length)],['Público total',fmt(s.total)],['Média ocupação',s.ocupCount?pct(s.ocup):'—']]);const p=panel('<h2>Seu espaço de análise</h2><p>Cadastre campeonatos, clubes e estádios antes de registrar partidas. Os indicadores são calculados apenas com seus registros reais.</p><div class="actions"><button data-go="cadastros">Cadastrar dados</button><button class="secondary" data-go="jogos">Registrar partida</button></div>');p.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>navigate(b.dataset.go));let points=[...group(active,j=>j.data.slice(0,7))].sort(([a],[b])=>a.localeCompare(b)).map(([label,arr])=>({label:label.slice(5)+'/'+label.slice(0,4),value:stats(arr).media})).filter(pt=>pt.value!=null);chart(points,'Evolução mensal do público','media')}
 
-const APP_VERSION=123;
+const APP_VERSION=124;
 (()=>{
   let bannerShown=false;
   let checking=false;
