@@ -149,3 +149,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 ### Versão 124
 - **Clube obrigatório no cadastro (elenco continua opcional)**: nenhum campeonato salva mais partidas com clube não cadastrado silenciosamente; sempre que um clube não for reconhecido (em Jogos Realizados, sequência automática ou Jogos Futuros), o sistema pausa e obriga a vincular a um clube cadastrado ou cadastrá-lo. O elenco continua opcional nos campeonatos configurados como **Somente clubes com elenco cadastrado**.
 - **Completar escalações e gols ao reenviar jogos**: ao colar novamente partidas já salvas que ainda tenham algum clube sem vínculo ou alguma escalação não registrada, o sistema atualiza a partida existente no banco vinculando o clube e registrando a escalação e os gols faltantes em vez de pular o jogo.
+
+### Versão 125
+- **Ícone de chuteira para assistências**: substituído o ícone `🅰` por um ícone vetorial de chuteira (com travas) nos detalhes da partida.

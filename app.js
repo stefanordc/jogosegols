@@ -13347,7 +13347,8 @@ function openGameDetailDialog(gameId){
         const as=assistCounts.get(r.jogador_id)||0;
         const badges=[];
         if(gs>0)badges.push(`<span class="gd-badge is-goal" title="${gs} ${gs===1?'gol':'gols'}">⚽${gs>1?`×${gs}`:''}</span>`);
-        if(as>0)badges.push(`<span class="gd-badge is-assist" title="${as} ${as===1?'assistência':'assistências'}">🅰${as>1?`×${as}`:''}</span>`);
+        const assistCleatIcon='<svg class="gd-cleat-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 15.5V8.5c0-.6.5-1 1.1-.9 1.6.4 3.1.2 4.3-.9.3-.3.8-.2 1 .2.8 2 2.4 3.6 4.7 4.2l4.4 1.1c1.5.4 2.5 1.7 2.5 3.3 0 .8-.7 1.5-1.5 1.5H4.5C3.7 17 3 16.3 3 15.5Z" fill="currentColor" fill-opacity=".22"/><path d="M10.5 9.8l1.6-1.3M12.7 11.1l1.5-1.2"/><path d="M5.5 17v2.4M9.5 17v2.4M14.5 17v2.4M18.5 17v2.4"/></svg>';
+        if(as>0)badges.push(`<span class="gd-badge is-assist" title="${as} ${as===1?'assistência':'assistências'}">${assistCleatIcon}${as>1?`×${as}`:''}</span>`);
         if(isSub)badges.push(`<span class="gd-badge is-in" title="Entrou na partida">↑</span>`);
         if(r.substituido)badges.push(`<span class="gd-badge is-out" title="Substituído">↓</span>`);
         const minTxt=r.minutos_jogados!=null?`<span class="gd-min">${esc(r.minutos_jogados)}'</span>`:'';
@@ -15658,7 +15659,7 @@ function desempenho(){
 }
 function home(){content.innerHTML='';const active=realizedGames();let s=stats(active);metrics([['Partidas',fmt(s.jogos)],['Clubes',fmt(data.clubes.length)],['Campeonatos',fmt(data.campeonatos.length)],['Estádios',fmt(data.estadios.length)],['Público total',fmt(s.total)],['Média ocupação',s.ocupCount?pct(s.ocup):'—']]);const p=panel('<h2>Seu espaço de análise</h2><p>Cadastre campeonatos, clubes e estádios antes de registrar partidas. Os indicadores são calculados apenas com seus registros reais.</p><div class="actions"><button data-go="cadastros">Cadastrar dados</button><button class="secondary" data-go="jogos">Registrar partida</button></div>');p.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>navigate(b.dataset.go));let points=[...group(active,j=>j.data.slice(0,7))].sort(([a],[b])=>a.localeCompare(b)).map(([label,arr])=>({label:label.slice(5)+'/'+label.slice(0,4),value:stats(arr).media})).filter(pt=>pt.value!=null);chart(points,'Evolução mensal do público','media')}
 
-const APP_VERSION=124;
+const APP_VERSION=125;
 (()=>{
   let bannerShown=false;
   let checking=false;
