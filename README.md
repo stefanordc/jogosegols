@@ -152,3 +152,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 125
 - **Ícone de chuteira para assistências**: substituído o ícone `🅰` por um ícone vetorial de chuteira (com travas) nos detalhes da partida.
+
+### Versão 126
+- **Vínculo permanente de jogador/técnico por ID**: uma vez vinculado por ID (perfil do Transfermarkt ou ID externo da importação), o jogador/técnico é mantido e reconhecido automaticamente para sempre em qualquer partida e qualquer clube (mesmo que no cadastro atual esteja em outro clube), tanto no salvamento automático em sequência quanto na colagem e edição de partidas. Todos os jogadores/técnicos identificados com ID também passam a ter o vínculo por ID gravado automaticamente.
