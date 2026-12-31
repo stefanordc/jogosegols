@@ -155,3 +155,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 126
 - **Vínculo permanente de jogador/técnico por ID**: uma vez vinculado por ID (perfil do Transfermarkt ou ID externo da importação), o jogador/técnico é mantido e reconhecido automaticamente para sempre em qualquer partida e qualquer clube (mesmo que no cadastro atual esteja em outro clube), tanto no salvamento automático em sequência quanto na colagem e edição de partidas. Todos os jogadores/técnicos identificados com ID também passam a ter o vínculo por ID gravado automaticamente.
+
+### Versão 127
+- **Logo do site e favicon do navegador**: criada a identidade visual vetorial de **Jogos e Gols** (`logo.svg` + `favicon.png`) combinando trave com rede, bola entrando no ângulo e barras de analytics na paleta esmeralda do sistema, aplicada na barra lateral do aplicativo e no ícone da aba/favoritos do navegador.

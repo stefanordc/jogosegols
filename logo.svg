@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Jogos e Gols">
+  <defs>
+    <linearGradient id="bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#17382c"/>
+      <stop offset="55%" stop-color="#0f211b"/>
+      <stop offset="100%" stop-color="#091310"/>
+    </linearGradient>
+    <linearGradient id="border" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9cf2ce" stop-opacity="0.75"/>
+      <stop offset="50%" stop-color="#53c496" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#77d7b0" stop-opacity="0.58"/>
+    </linearGradient>
+    <linearGradient id="goal" x1="12" y1="14" x2="52" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#a8f5d6"/>
+      <stop offset="55%" stop-color="#69d4a8"/>
+      <stop offset="100%" stop-color="#2ea378"/>
+    </linearGradient>
+    <linearGradient id="bar" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0%" stop-color="#248562"/>
+      <stop offset="100%" stop-color="#86e8bf"/>
+    </linearGradient>
+    <linearGradient id="trail" x1="17" y1="40" x2="36" y2="27" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#77d7b0" stop-opacity="0.05"/>
+      <stop offset="100%" stop-color="#b5fae0" stop-opacity="0.95"/>
+    </linearGradient>
+    <radialGradient id="ballGrad" cx="36%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="72%" stop-color="#e7f7f0"/>
+      <stop offset="100%" stop-color="#b8dfd0"/>
+    </radialGradient>
+    <clipPath id="goalInterior">
+      <path d="M16 49 V21 Q16 17 20 17 H44 Q48 17 48 21 V49 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Fundo arredondado com borda sutil -->
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bg)"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="14.25" fill="none" stroke="url(#border)" stroke-width="1.5"/>
+
+  <!-- Rede sutil dentro da trave -->
+  <g clip-path="url(#goalInterior)" stroke="#77d7b0" stroke-opacity="0.17" stroke-width="1.15">
+    <path d="M22 17 V49 M29 17 V49 M36 17 V49 M43 17 V49"/>
+    <path d="M16 24 H48 M16 31 H48 M16 38 H48 M16 45 H48"/>
+  </g>
+
+  <!-- Linha de base do gramado -->
+  <path d="M11 49 H53" stroke="#4bc093" stroke-opacity="0.48" stroke-width="2" stroke-linecap="round"/>
+
+  <!-- Barras de analytics crescentes na base esquerda -->
+  <rect x="19" y="41.5" width="4.4" height="6.5" rx="1.6" fill="url(#bar)" opacity="0.74"/>
+  <rect x="25.5" y="37" width="4.4" height="11" rx="1.6" fill="url(#bar)" opacity="0.9"/>
+  <rect x="32" y="32.5" width="4.4" height="15.5" rx="1.6" fill="url(#bar)"/>
+
+  <!-- Trave de gol -->
+  <path d="M14 49 V21.5 Q14 15.5 20 15.5 H44 Q50 15.5 50 21.5 V49" fill="none" stroke="url(#goal)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Trajetória do chute para o ângulo -->
+  <path d="M18.5 39 Q27 30.5 35.5 27" fill="none" stroke="url(#trail)" stroke-width="3.2" stroke-linecap="round"/>
+
+  <!-- Bola de futebol entrando no ângulo -->
+  <g transform="translate(40.5, 26)">
+    <circle r="9.3" fill="url(#ballGrad)" stroke="#0b1813" stroke-width="1.8"/>
+    <polygon points="0,-3.9 3.7,-1.2 2.3,3.2 -2.3,3.2 -3.7,-1.2" fill="#10251d"/>
+    <g stroke="#10251d" stroke-width="1.25" stroke-linecap="round">
+      <line x1="0" y1="-3.9" x2="0" y2="-8.3"/>
+      <line x1="3.7" y1="-1.2" x2="7.9" y2="-2.7"/>
+      <line x1="2.3" y1="3.2" x2="5.2" y2="6.9"/>
+      <line x1="-2.3" y1="3.2" x2="-5.2" y2="6.9"/>
+      <line x1="-3.7" y1="-1.2" x2="-7.9" y2="-2.7"/>
+    </g>
+    <circle r="8.8" fill="none" stroke="#10251d" stroke-width="0.9" stroke-opacity="0.32"/>
+  </g>
+</svg>
