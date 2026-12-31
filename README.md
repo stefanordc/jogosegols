@@ -142,3 +142,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 122
 - **Substituir técnico sem vincular**: quando o registro não encontrado na escalação for um **Técnico** (ex.: auxiliar comandando o time enquanto o técnico principal cumpre suspensão), o painel oferece a opção de substituir pelo técnico do clube apenas naquela partida (**Usar [Técnico] (sem vincular)** em 1 clique quando o clube tem 1 técnico cadastrado, **Substituir sem vincular** para escolher quando há mais de um, ou **Deixar sem técnico** quando não há nenhum), sem gravar vínculo permanente.
+
+### Versão 123
+- **Ordenação nas tabelas de Jogos**: clicar em qualquer cabeçalho nas listas de **Jogos Realizados** (`Data`, `Campeonato`, `Rodada`, `Casa`, `Gols casa`, `Gols fora`, `Fora`, `Estádio`, `Árbitro`, `Público`, `Tx. ocupação`, `Vencedor`), **Jogos Futuros** e **Jogos Adiados** alterna a ordenação entre maior → menor e menor → maior.
