@@ -161,3 +161,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 128
 - **Filtros interdependentes em todo o site**: cada filtro agora restringe automaticamente as opções disponíveis nos demais filtros da tela com base nos registros compatíveis (por exemplo, ao selecionar **MLS** em **Jogos Realizados**, **Jogos Futuros**, **Jogos Adiados**, **Análise de público**, **Desempenho**, **Clubes** ou **Jogadores**, o campo **Clube** exibe somente clubes que disputam a MLS, e o mesmo vale para Campeonatos, Anos/Temporadas, Rodadas, Países, Nacionalidades, Posições e Cadastros).
+
+### Versão 129
+- **Cadastro de clubes por colagem em fila (clube a clube)**: em **Cadastros > Clubes**, é possível colar uma ou várias linhas no formato `Clube	País	URL do escudo` (com ou sem cabeçalho). O sistema carrega a fila com barra de progresso, pré-preenche nome, país e escudo automaticamente (com pré-carregamento dos próximos escudos), avisa se o clube já estiver cadastrado e avança automaticamente clube a clube conforme cada registro é validado e salvo (ou pulado).

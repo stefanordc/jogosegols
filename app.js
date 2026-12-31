@@ -811,6 +811,105 @@ function parsePlayerPaste(raw){
 const PLAYER_PASTE_FIELDS=['nome_popular','nome_completo','posicao','data_nascimento','nacionalidade','valor_mercado','numero_camisa'];
 let playerQueue=null;
 let playerQueueSavedPrefix='';
+let clubQueue=null;
+let clubQueueSavedPrefix='';
+function parseClubBulkPaste(raw){
+  const lines=String(raw??'').replace(/\r\n?/g,'\n').split('\n').map(l=>l.trim()).filter(Boolean);
+  if(!lines.length)return [];
+  const items=[];
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i];
+    const cols=line.includes('\t')?line.split('\t'):line.includes(';')?line.split(';'):[line];
+    const c0=String(cols[0]??'').trim();
+    const c1=String(cols[1]??'').trim();
+    const c2=String(cols[2]??'').trim();
+    if(i===0&&/^(clube|equipe|time|nome)$/i.test(normalizeText(c0))&&(!c1||/^(pais|country|url|escudo|logo|imagem)/i.test(normalizeText(c1)))){
+      continue;
+    }
+    const nome=isEmptyPasteToken(c0)?'':c0;
+    let pais='', logoUrl='';
+    if(/^https?:\/\/\S+$/i.test(c1)&&!c2){
+      logoUrl=c1;
+    }else{
+      pais=isEmptyPasteToken(c1)?'':c1;
+      logoUrl=/^https?:\/\/\S+$/i.test(c2)?c2:'';
+    }
+    if(!nome&&!pais&&!logoUrl)continue;
+    items.push({nome,pais,logoUrl,status:'pending',logoData:undefined,logoPromise:null});
+  }
+  return items;
+}
+function loadClubQueueLogo(item){
+  if(!item?.logoUrl)return Promise.resolve(null);
+  if(item.logoData!==undefined)return Promise.resolve(item.logoData);
+  if(!item.logoPromise){
+    item.logoPromise=fetchPhotoAsImage(item.logoUrl,{asLogoSticker:true}).then(val=>{
+      item.logoData=val;
+      return val;
+    }).catch(()=>{
+      item.logoData=null;
+      return null;
+    });
+  }
+  return item.logoPromise;
+}
+function prefetchClubQueueLogos(q,startIdx=0,limit=6){
+  if(!q?.items?.length)return;
+  const n=q.items.length;
+  let started=0;
+  for(let step=0;step<n&&started<limit;step++){
+    const it=q.items[(startIdx+step)%n];
+    if(it&&it.status!=='saved'&&it.logoUrl&&it.logoData===undefined){
+      loadClubQueueLogo(it);
+      started++;
+    }
+  }
+}
+function findExistingClubByNameAndCountry(nome,pais){
+  const nk=normalizePlayerKey(nome);
+  if(!nk)return null;
+  const pk=normalizeText(pais);
+  return (data.clubes||[]).find(c=>normalizePlayerKey(c.nome)===nk&&(!pk||normalizeText(c.pais)===pk))||null;
+}
+function renderClubBatchProgress(container,q,{onJump,onPrev,onSkip,onClear}){
+  if(!container)return;
+  if(!q?.items?.length){container.hidden=true;container.innerHTML='';return}
+  container.hidden=false;
+  const total=q.items.length;
+  const current=q.index+1;
+  const saved=q.items.filter(it=>it.status==='saved').length;
+  const skipped=q.items.filter(it=>it.status==='skipped').length;
+  const unsaved=total-saved;
+  const percent=Math.round((saved/total)*100);
+  const currentItem=q.items[q.index];
+  const currentName=currentItem?.nome||`Linha ${current}`;
+  const statusLabels={saved:'salvo',skipped:'pulado',pending:'pendente'};
+  let barHtml='';
+  if(total<=60){
+    barHtml=`<div class="batch-bar batch-bar-segmented" role="progressbar" aria-label="Progresso de cadastro dos clubes" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${current}" aria-valuetext="Clube ${current} de ${total} — ${esc(currentName)}">${q.items.map((it,i)=>{
+      const isCurrent=i===q.index;
+      const cls=isCurrent?'is-current':it.status==='saved'?'is-saved':it.status==='skipped'?'is-skipped':'is-pending';
+      const label=it.nome||`Linha ${i+1}`;
+      const stateText=isCurrent?'atual':(statusLabels[it.status]||'pendente');
+      return `<button type="button" class="batch-seg ${cls}" data-batch-jump="${i}" title="${i+1} de ${total} · ${esc(label)} (${stateText})" aria-label="Clube ${i+1} de ${total}: ${esc(label)} (${stateText})" ${it.status==='saved'?'disabled':''}></button>`;
+    }).join('')}</div>`;
+  }else{
+    const savedPct=(saved/total)*100;
+    const posPct=(current/total)*100;
+    barHtml=`<div class="batch-bar batch-bar-continuous" role="progressbar" aria-label="Progresso de cadastro dos clubes" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${current}" aria-valuetext="Clube ${current} de ${total} — ${esc(currentName)}"><div class="batch-fill-current" style="width:${posPct.toFixed(2)}%"></div><div class="batch-fill-saved" style="width:${savedPct.toFixed(2)}%"></div></div>`;
+  }
+  const summaryParts=[`${saved} ${saved===1?'salvo':'salvos'}`];
+  if(skipped)summaryParts.push(`${skipped} ${skipped===1?'pulado':'pulados'}`);
+  summaryParts.push(`${percent}%`);
+  container.innerHTML=`<div class="batch-head"><div class="batch-title"><span class="batch-counter">${current} de ${total}</span><span class="batch-player">${esc(currentName)}</span></div><div class="batch-summary">${summaryParts.join(' · ')}</div></div>${barHtml}<div class="batch-actions"><span class="batch-hint">${total<=60?'Verde: salvo · destaque: atual · clique em uma barra para ir ao clube':'Valide cada clube e clique em Salvar para avançar automaticamente'}</span><div class="batch-btns">${unsaved>1?'<button type="button" class="secondary" data-batch-prev>Anterior</button><button type="button" class="secondary" data-batch-skip>Pular</button>':''}<button type="button" class="secondary" data-batch-clear>Encerrar fila</button></div></div>`;
+  container.querySelectorAll('[data-batch-jump]').forEach(b=>b.onclick=()=>{
+    const idx=Number(b.dataset.batchJump);
+    if(Number.isInteger(idx)&&idx>=0&&idx<total&&q.items[idx].status!=='saved'&&idx!==q.index)onJump(idx);
+  });
+  container.querySelector('[data-batch-prev]')?.addEventListener('click',onPrev);
+  container.querySelector('[data-batch-skip]')?.addEventListener('click',onSkip);
+  container.querySelector('[data-batch-clear]')?.addEventListener('click',onClear);
+}
 let lastBulkPlayerPaste=null;
 function bulkPasteStorageKey(){return 'jg-last-bulk-player-paste:'+(user?.id||'anon')}
 function readLastBulkPlayerPaste(){
@@ -5122,10 +5221,29 @@ async function save(t,payload,extra=null){
     }else{
       await load();
     }
-    render();
-    notify('Registro salvo com sucesso.');
-    if(page==='cadastros'&&(t==='clubes'||t==='estadios'))content.querySelector('form input[name="nome"]')?.focus();
-    else if(page==='cadastros'&&t==='jogadores')(content.querySelector('form [data-quick-paste]')||content.querySelector('form input[name="nome_popular"]'))?.focus();
+    if(page==='cadastros'&&t==='clubes'&&!wasEdit&&clubQueue?.items?.length){
+      const curItem=clubQueue.items[clubQueue.index];
+      if(curItem)curItem.status='saved';
+      const nextIdx=findNextUnsavedIndex(clubQueue,clubQueue.index);
+      const savedName=row?.nome||payload.nome||'Clube';
+      if(nextIdx===-1){
+        const totalDone=clubQueue.items.length;
+        const savedCount=clubQueue.items.filter(it=>it.status==='saved').length;
+        clubQueue=null;
+        clubQueueSavedPrefix='';
+        render();
+        notify(`Lote concluído! ${savedCount} de ${totalDone} ${savedCount===1?'clube foi salvo':'clubes foram salvos'}.`);
+      }else{
+        clubQueue.index=nextIdx;
+        clubQueueSavedPrefix=`"${savedName}" salvo! `;
+        render();
+      }
+    }else{
+      render();
+      notify('Registro salvo com sucesso.');
+      if(page==='cadastros'&&(t==='clubes'||t==='estadios'))content.querySelector('form input[name="nome"]')?.focus();
+      else if(page==='cadastros'&&t==='jogadores')(content.querySelector('form [data-quick-paste]')||content.querySelector('form input[name="nome_popular"]'))?.focus();
+    }
   }catch(e){
     if(insertedStadiumId){try{await db.from('estadios').delete().eq('id',insertedStadiumId)}catch{}}
     if(insertedCampId){try{await db.from('campeonatos').delete().eq('id',insertedCampId)}catch{}}
@@ -6122,10 +6240,164 @@ function cadastros(){
       <div class="tiebreakers-preview" data-tiebreakers-preview hidden></div>
     </div>
   `:'';
-  const p=panel(`<h2>${edit?'Editar':'Novo cadastro'}</h2><form><div class="formgrid">${field('Nome','nome',x.nome)}${paisMarkup}${stadium?field('Capacidade','capacidade',x.capacidade,'number','min="1" step="1"')+stadiumClubsField('stadium_club_pick'):''}</div>${clubLineupMarkup}${campFormatMarkup}<p>${label}</p><div class="paste" tabindex="0" role="group" aria-label="Cole a imagem"></div><div class="actions"><button type="submit">Salvar</button><button type="button" class="secondary" data-clear-image>Remover imagem</button>${edit?'<button type="button" class="secondary" data-cancel>Cancelar</button>':''}</div></form>`);
+  const clubQuickPasteMarkup=(club&&!edit)?`
+    <div class="quick-import" data-club-quick-wrap>
+      <label>Colar lista de clubes (Clube · País · URL do escudo)
+        <div class="quick-import-row">
+          <textarea data-club-quick-paste rows="2" placeholder="Cole uma ou várias linhas (com ou sem cabeçalho):&#10;Clube&#9;País&#9;URL do escudo&#10;Atlante&#9;México&#9;https://..."></textarea>
+          <button type="button" class="secondary" data-process-club-paste>Carregar fila</button>
+        </div>
+      </label>
+      <div class="batch-progress" data-club-batch-progress hidden></div>
+    </div>
+  `:'';
+  const p=panel(`<h2>${edit?'Editar':'Novo cadastro'}</h2><form>${clubQuickPasteMarkup}<div class="formgrid">${field('Nome','nome',x.nome)}${paisMarkup}${stadium?field('Capacidade','capacidade',x.capacidade,'number','min="1" step="1"')+stadiumClubsField('stadium_club_pick'):''}</div>${clubLineupMarkup}${campFormatMarkup}<p>${label}</p><div class="paste" tabindex="0" role="group" aria-label="Cole a imagem"></div><div class="actions"><button type="submit">Salvar</button><button type="button" class="secondary" data-clear-image>Remover imagem</button>${edit?'<button type="button" class="secondary" data-cancel>Cancelar</button>':''}</div></form>`);
   const form=p.querySelector('form'), paisInput=form.elements.namedItem('pais');
   let manualEntityImageTouched=false;
   const entityPasteCtrl=bindPaste(p,undefined,notify,{onManualChange:()=>{manualEntityImageTouched=true},asLogoSticker:!stadium});
+  if(club&&!edit){
+    const clubPasteInput=form.querySelector('[data-club-quick-paste]');
+    const clubPasteBtn=form.querySelector('[data-process-club-paste]');
+    const clubProgressEl=form.querySelector('[data-club-batch-progress]');
+    const nomeInput=form.elements.namedItem('nome');
+    const importLineupCheck=form.elements.namedItem('importar_escalacao');
+    let clubLogoGen=0;
+
+    const loadCurrentClubQueueItem=async(prefix='')=>{
+      if(!clubQueue?.items?.length){
+        renderClubBatchProgress(clubProgressEl,null,{});
+        return;
+      }
+      const qRef=clubQueue;
+      const item=qRef.items[qRef.index];
+      if(!item)return;
+      const currentNum=qRef.index+1;
+      const totalNum=qRef.items.length;
+      renderClubBatchProgress(clubProgressEl,qRef,{
+        onJump:idx=>{qRef.index=idx;loadCurrentClubQueueItem()},
+        onPrev:()=>{
+          const prev=findPrevUnsavedIndex(qRef,qRef.index);
+          if(prev!==-1){qRef.index=prev;loadCurrentClubQueueItem()}
+        },
+        onSkip:()=>{
+          qRef.items[qRef.index].status='skipped';
+          const next=findNextUnsavedIndex(qRef,qRef.index);
+          if(next===-1){
+            const savedCount=qRef.items.filter(it=>it.status==='saved').length;
+            const totalCount=qRef.items.length;
+            clubQueue=null;
+            clubQueueSavedPrefix='';
+            nomeInput.value='';
+            if(!pins.clubes)paisInput.value='';
+            entityPasteCtrl.clear();
+            renderClubBatchProgress(clubProgressEl,null,{});
+            notify(`Fila encerrada (${savedCount} de ${totalCount} ${savedCount===1?'clube salvo':'clubes salvos'}).`);
+          }else{
+            qRef.index=next;
+            loadCurrentClubQueueItem(`"${item.nome||'Clube'}" pulado. `);
+          }
+        },
+        onClear:()=>{
+          clubQueue=null;
+          clubQueueSavedPrefix='';
+          clubLogoGen++;
+          nomeInput.value='';
+          if(!pins.clubes)paisInput.value='';
+          entityPasteCtrl.clear();
+          renderClubBatchProgress(clubProgressEl,null,{});
+          notify('Fila de clubes encerrada.');
+          clubPasteInput?.focus();
+        }
+      });
+
+      nomeInput.value=item.nome||'';
+      if(item.pais)paisInput.value=item.pais;
+      else if(pins.clubes)paisInput.value=pins.clubes;
+      else paisInput.value='';
+      if(importLineupCheck)importLineupCheck.checked=true;
+
+      const dup=findExistingClubByNameAndCountry(item.nome,paisInput.value);
+      const labelPos=`Clube ${currentNum} de ${totalNum} (${item.nome||'sem nome'})`;
+      const myGen=++clubLogoGen;
+      prefetchClubQueueLogos(qRef,qRef.index+1,6);
+
+      if(item.logoUrl){
+        if(item.logoData!==undefined){
+          if(item.logoData){
+            entityPasteCtrl.set(item.logoData);
+          }else{
+            entityPasteCtrl.clear();
+            entityPasteCtrl.setFailed(item.logoUrl,()=>{
+              item.logoData=undefined;
+              item.logoPromise=null;
+              loadCurrentClubQueueItem();
+            });
+          }
+        }else{
+          entityPasteCtrl.clear();
+          entityPasteCtrl.setLoading(true);
+          notify(`${prefix}${labelPos}: carregando escudo…`);
+          const loaded=await loadClubQueueLogo(item);
+          if(myGen!==clubLogoGen||!form.isConnected||clubQueue!==qRef||qRef.items[qRef.index]!==item)return;
+          if(loaded){
+            entityPasteCtrl.set(loaded);
+          }else{
+            entityPasteCtrl.clear();
+            entityPasteCtrl.setFailed(item.logoUrl,()=>{
+              item.logoData=undefined;
+              item.logoPromise=null;
+              loadCurrentClubQueueItem();
+            });
+          }
+        }
+      }else{
+        entityPasteCtrl.clear();
+      }
+
+      if(myGen!==clubLogoGen||!form.isConnected)return;
+      if(dup){
+        notify(`${prefix}${labelPos}: já existe "${dup.nome}" (${dup.pais}) no cadastro. Revise ou clique em "Pular".`,true);
+      }else if(!item.nome||!paisInput.value.trim()){
+        notify(`${prefix}${labelPos}: preencha os campos obrigatórios antes de salvar.`,true);
+        (!item.nome?nomeInput:paisInput).focus();
+      }else if(item.logoUrl&&!item.logoData){
+        notify(`${prefix}${labelPos}: não foi possível baixar o escudo automaticamente — abra o link, cole com Ctrl+V ou salve sem escudo.`,true);
+      }else{
+        notify(`${prefix}${labelPos}: valide os dados e clique em Salvar.`);
+        form.querySelector('button[type="submit"]')?.focus();
+      }
+    };
+
+    const startClubQueueFromRaw=raw=>{
+      const items=parseClubBulkPaste(raw);
+      if(!items.length){
+        notify('Cole linhas no formato: Clube [Tab] País [Tab] URL do escudo.',true);
+        return;
+      }
+      clubQueue={items,index:0};
+      clubQueueSavedPrefix='';
+      clubPasteInput.value='';
+      prefetchClubQueueLogos(clubQueue,0,6);
+      loadCurrentClubQueueItem(`${items.length} ${items.length===1?'clube carregado':'clubes carregados'}. `);
+    };
+
+    clubPasteBtn?.addEventListener('click',()=>startClubQueueFromRaw(clubPasteInput.value));
+    clubPasteInput?.addEventListener('paste',()=>setTimeout(()=>{
+      if(clubPasteInput.value.trim())startClubQueueFromRaw(clubPasteInput.value);
+    },0));
+    clubPasteInput?.addEventListener('keydown',e=>{
+      if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){
+        e.preventDefault();
+        startClubQueueFromRaw(clubPasteInput.value);
+      }
+    });
+
+    if(clubQueue?.items?.length){
+      const prefix=clubQueueSavedPrefix;
+      clubQueueSavedPrefix='';
+      loadCurrentClubQueueItem(prefix);
+    }
+  }
   if(stadium&&edit&&!hasImageLoaded('estadios',edit)){
     const editTarget=edit;
     entityPasteCtrl.setLoading(true);
