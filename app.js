@@ -10266,6 +10266,14 @@ function renderGameForm(){
             hintParts.push(`<small class="missing-hint">Encontrado em <strong>${esc(otherClubName)}</strong> (${esc(otherDetails)}).</small>`);
           }
           const hintHtml=hintParts.join(' ');
+          const clubCoachesForEntry=entry.tipo==='tecnico'?coachOptions(entry.clubId):[];
+          const coachReplaceBtnHtml=entry.tipo==='tecnico'
+            ?(clubCoachesForEntry.length===1
+              ?`<button type="button" class="secondary" data-replace-coach-nolink="${esc(entry.id)}" data-replace-coach-id="${esc(clubCoachesForEntry[0].id)}" title="Usa este técnico apenas nesta partida, sem salvar vínculo para ${esc(entry.nome||'este nome')}">Usar ${esc(clubCoachesForEntry[0].label)} (sem vincular)</button>`
+              :clubCoachesForEntry.length>1
+                ?`<button type="button" class="secondary" data-replace-coach-nolink="${esc(entry.id)}" title="Escolhe um técnico do clube apenas para esta partida, sem salvar vínculo">Substituir sem vincular</button>`
+                :`<button type="button" class="secondary" data-skip-coach-missing="${esc(entry.id)}" title="Deixa sem técnico apenas nesta partida, sem salvar vínculo">Deixar sem técnico</button>`)
+            :'';
           return `<div class="lineup-missing-item" data-missing-id="${esc(entry.id)}">
             <div class="lineup-missing-row">
               <div class="lineup-missing-info">
@@ -10276,6 +10284,7 @@ function renderGameForm(){
               <div class="lineup-missing-actions">
                 ${safeUrl?`<a class="paste-link" href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer">Perfil ↗</a>`:''}
                 ${otherClubPlayer?`<button type="button" class="secondary" data-transfer-missing="${esc(entry.id)}" data-transfer-player="${esc(otherClubPlayer.id)}">Mover p/ ${esc(clubName)}</button>`:''}
+                ${coachReplaceBtnHtml}
                 <button type="button" class="secondary" data-edit-existing-missing="${esc(entry.id)}">Editar cadastrado</button>
                 <button type="button" class="secondary" data-link-missing="${esc(entry.id)}">Vincular existente</button>
                 <button type="button" data-register-missing="${esc(entry.id)}">Cadastrar</button>
@@ -10286,12 +10295,12 @@ function renderGameForm(){
         }).join('')}
       </div>
     `;
-    const resolveMissingEntry=(entry,playerId,actionLabel='cadastrado e inserido na escalação',shirtOverride=null)=>{
+    const resolveMissingEntry=(entry,playerId,actionLabel='cadastrado e inserido na escalação',shirtOverride=null,{skipLink=false}={})=>{
       const pl=get('jogadores',playerId);
       const parsedShirtNum=entry.tipo!=='tecnico'?sanitizeNullableInt(parsePasteShirtNumber(entry.camisa)):null;
       const effectiveShirt=sanitizeNullableInt(shirtOverride)??parsedShirtNum??sanitizeNullableInt(pl?.numero_camisa);
       sideControllers[entry.side]?.assignSlot(entry.tipo,entry.slotIndex,playerId,entry.substituido,effectiveShirt,Number.isInteger(entry.minutos)?entry.minutos:undefined);
-      if(findAssignedSlotLabel(entry.side,playerId)){
+      if(!skipLink&&findAssignedSlotLabel(entry.side,playerId)){
         saveLineupLink(entry,playerId);
         linkedLineupEntries.push({...entry,playerId});
       }
@@ -10373,6 +10382,7 @@ function renderGameForm(){
       const key=`link_missing_${entry.id}`;
       const getOpts=()=>{
         const isCoach=entry.tipo==='tecnico';
+        if(mode==='replace_no_link')return coachOptions(entry.clubId);
         const excl=mode==='link'?new Set(participatingPlayerIds(entry.side)):new Set();
         const inClub=isCoach?coachOptions(entry.clubId):playerOptions(entry.clubId,excl);
         const otherClub=data.jogadores
@@ -10389,16 +10399,22 @@ function renderGameForm(){
         return [...inClub,...otherClub];
       };
       const prevQuery=box.querySelector('input[type="text"]')?.value||'';
-      const placeholderFor=m=>m==='edit'
-        ?'Pesquise o jogador já cadastrado para editar (nome, nome completo, nascimento ou clube)'
-        :'Pesquise por nome, nome completo, data de nascimento ou clube (todos os clubes)';
+      const placeholderFor=m=>m==='replace_no_link'
+        ?'Selecione o técnico do clube para usar apenas neste jogo (sem salvar vínculo)'
+        :m==='edit'
+          ?'Pesquise o jogador já cadastrado para editar (nome, nome completo, nascimento ou clube)'
+          :'Pesquise por nome, nome completo, data de nascimento ou clube (todos os clubes)';
       box.hidden=false;
-      box.innerHTML=`<div class="lineup-link-inner">${comboBox(key,getOpts(),'',true,placeholderFor(mode))}<button type="button" class="secondary" data-toggle-picker-mode>${mode==='edit'?'Trocar p/ Vincular':'Editar cadastrado'}</button><button type="button" class="secondary" data-close-linkbox>Fechar</button></div>`;
+      box.innerHTML=`<div class="lineup-link-inner">${comboBox(key,getOpts(),'',true,placeholderFor(mode))}${mode==='replace_no_link'?'':`<button type="button" class="secondary" data-toggle-picker-mode>${mode==='edit'?'Trocar p/ Vincular':'Editar cadastrado'}</button>`}<button type="button" class="secondary" data-close-linkbox>Fechar</button></div>`;
       const toggleBtn=box.querySelector('[data-toggle-picker-mode]');
       const cb=bindCombo(box,key,getOpts,async id=>{
         if(!id)return;
         const pl=get('jogadores',id);
         if(!pl)return;
+        if(mode==='replace_no_link'){
+          resolveMissingEntry(entry,id,'substituído apenas nesta partida (sem salvar vínculo)',null,{skipLink:true});
+          return;
+        }
         if(mode==='edit'){
           openPlayerDialog(pl.clube_id||entry.clubId,row=>{
             const isCoach=entry.tipo==='tecnico';
@@ -10447,16 +10463,45 @@ function renderGameForm(){
         emptyText:()=>entry.tipo==='tecnico'?'Nenhum técnico encontrado':'Nenhum jogador encontrado'
       });
       if(prevQuery){cb.input.value=prevQuery}
-      toggleBtn.onclick=()=>{
-        mode=mode==='edit'?'link':'edit';
-        box.dataset.pickerMode=mode;
-        toggleBtn.textContent=mode==='edit'?'Trocar p/ Vincular':'Editar cadastrado';
-        cb.input.placeholder=placeholderFor(mode);
-        cb.input.focus();
-      };
+      if(toggleBtn){
+        toggleBtn.onclick=()=>{
+          mode=mode==='edit'?'link':'edit';
+          box.dataset.pickerMode=mode;
+          toggleBtn.textContent=mode==='edit'?'Trocar p/ Vincular':'Editar cadastrado';
+          cb.input.placeholder=placeholderFor(mode);
+          cb.input.focus();
+        };
+      }
       box.querySelector('[data-close-linkbox]').onclick=()=>{box.hidden=true;box.innerHTML='';delete box.dataset.pickerMode};
       cb.input.focus();
     };
+    lineupMissingEl.querySelectorAll('[data-replace-coach-nolink]').forEach(btn=>{
+      btn.onclick=()=>{
+        const entry=unidentifiedLineupEntries.find(e=>e.id===btn.dataset.replaceCoachNolink);
+        if(!entry)return;
+        const directId=btn.dataset.replaceCoachId;
+        if(directId){
+          resolveMissingEntry(entry,directId,'substituído apenas nesta partida (sem salvar vínculo)',null,{skipLink:true});
+          return;
+        }
+        openMissingPlayerPicker(entry,'replace_no_link');
+      };
+    });
+    lineupMissingEl.querySelectorAll('[data-skip-coach-missing]').forEach(btn=>{
+      btn.onclick=()=>{
+        const entry=unidentifiedLineupEntries.find(e=>e.id===btn.dataset.skipCoachMissing);
+        if(!entry)return;
+        unidentifiedLineupEntries=unidentifiedLineupEntries.filter(e=>e.id!==entry.id);
+        renderMissingLineupPanel();
+        const remaining=unidentifiedLineupEntries.length;
+        if(remaining===0){
+          setLineupStatus('Todos os jogadores da escalação foram identificados e preenchidos.');
+          notify(`Técnico "${entry.nome||'não identificado'}" ignorado apenas nesta partida (sem vínculo). Tudo pronto para salvar!`);
+        }else{
+          notify(`Técnico "${entry.nome||'não identificado'}" ignorado apenas nesta partida (sem vínculo). Falta resolver ${remaining} ${remaining===1?'registro':'registros'}.`);
+        }
+      };
+    });
     lineupMissingEl.querySelectorAll('[data-edit-existing-missing]').forEach(btn=>{
       btn.onclick=()=>{
         const entry=unidentifiedLineupEntries.find(e=>e.id===btn.dataset.editExistingMissing);
@@ -15557,7 +15602,7 @@ function desempenho(){
 }
 function home(){content.innerHTML='';const active=realizedGames();let s=stats(active);metrics([['Partidas',fmt(s.jogos)],['Clubes',fmt(data.clubes.length)],['Campeonatos',fmt(data.campeonatos.length)],['Estádios',fmt(data.estadios.length)],['Público total',fmt(s.total)],['Média ocupação',s.ocupCount?pct(s.ocup):'—']]);const p=panel('<h2>Seu espaço de análise</h2><p>Cadastre campeonatos, clubes e estádios antes de registrar partidas. Os indicadores são calculados apenas com seus registros reais.</p><div class="actions"><button data-go="cadastros">Cadastrar dados</button><button class="secondary" data-go="jogos">Registrar partida</button></div>');p.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>navigate(b.dataset.go));let points=[...group(active,j=>j.data.slice(0,7))].sort(([a],[b])=>a.localeCompare(b)).map(([label,arr])=>({label:label.slice(5)+'/'+label.slice(0,4),value:stats(arr).media})).filter(pt=>pt.value!=null);chart(points,'Evolução mensal do público','media')}
 
-const APP_VERSION=121;
+const APP_VERSION=122;
 (()=>{
   let bannerShown=false;
   let checking=false;
