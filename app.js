@@ -18,6 +18,10 @@ function campSupportsPhases(campOrFormat){
   const f=typeof campOrFormat==='string'?campOrFormat:campOrFormat?.formato;
   return f==='mata_mata'||f==='misto'||f==='fases';
 }
+function campShowsPhaseEditor(campOrFormat){
+  const f=typeof campOrFormat==='string'?campOrFormat:campOrFormat?.formato;
+  return normalizeCampFormat(f)==='mata_mata';
+}
 function resolveCampObj(campOrId){
   if(!campOrId)return null;
   if(typeof campOrId==='object')return campOrId;
@@ -1488,8 +1492,8 @@ function saveNewPlayerInstant(payload,{auto=false}={}){
   render();
   notify('Jogador salvo!');
 }
-const GAME_PAGE_SIZE=50, CLUB_PAGE_SIZE=20, PLAYER_PAGE_SIZE=50;
-let gamePage=1, clubPage=1, playerPage=1, roundCamp='', clubStatsId='', playerClubFilter='', selectedPlayerIds=new Set(), lastSelectedPlayerId=null, clubSort={key:'media',dir:'desc'}, campSort={key:'media',dir:'desc'}, roundSort={key:'rodada',dir:'asc'}, clubPosSort={key:'pos',dir:'asc'}, playerSort={key:'nome_popular',dir:'asc'}, perfSort={key:'p',dir:'desc'};
+const GAME_PAGE_SIZE=50, CLUB_PAGE_SIZE=20, PLAYER_PAGE_SIZE=50, CADASTRO_PAGE_SIZE=20;
+let gamePage=1, clubPage=1, playerPage=1, roundCamp='', clubStatsId='', playerFilter={clube:'',nacionalidade:'',posicao:'',nome:''}, cadCampFilter={pais:'',nome:''}, cadCampPage=1, cadCampSort={key:'nome',dir:'asc'}, cadClubFilter={pais:'',camp:'',nome:''}, cadClubPage=1, cadClubSort={key:'nome',dir:'asc'}, cadStadiumFilter={pais:'',clube:'',nome:''}, cadStadiumPage=1, cadStadiumSort={key:'nome',dir:'asc'}, selectedPlayerIds=new Set(), lastSelectedPlayerId=null, clubSort={key:'media',dir:'desc'}, campSort={key:'media',dir:'desc'}, roundSort={key:'rodada',dir:'asc'}, clubPosSort={key:'pos',dir:'asc'}, playerSort={key:'nome_popular',dir:'asc'}, perfSort={key:'p',dir:'desc'};
 let clubList={camp:'',season:'current',country:''}, clubView={camp:'',season:'current'}, clubCardPage=1, scorerSort={key:'gols',dir:'desc'};
 let campViewId='', campTab='classificacao', campCardPage=1, campListFilter={country:''}, campStandingsState={season:'',round:'',autoRound:true,gamesScope:'round',futuresScope:'round'}, campLeaderFilter={season:'',club:'',pos:'',query:''};
 let jogadoresTab='artilharia', jogadoresFilter={periodMode:'season',season:'current',year:'current',camp:'',playCountry:'',club:'',nationality:'',pos:'',query:''}, duplasMode='combined';
@@ -2611,7 +2615,7 @@ window.addEventListener('popstate',()=>{
   render();
   syncingPopstate=false;
 });
-function navigate(p){selectedGameIds.clear();gamePage=1;futurePage=1;postponedPage=1;clubPage=1;playerPage=1;roundCamp='';playerClubFilter='';selectedPlayerIds.clear();lastSelectedPlayerId=null;jogosView='list';jogosTab='realizados';jogosAutoRound=true;pendingFuturePrefill=null;lineupBatchQueue=null;lastInsertedGame=null;returnToGameFormAfterEdit=false;editingBatchItemIndex=null;initialLineupPasteMode='single';clubSort={key:'media',dir:'desc'};campSort={key:'media',dir:'desc'};roundSort={key:'rodada',dir:'asc'};clubPosSort={key:'pos',dir:'asc'};playerSort={key:'nome_popular',dir:'asc'};perfSort={key:'p',dir:'desc'};clubStatsId='';clubList={camp:'',season:'current',country:''};clubCardPage=1;campViewId='';campTab='classificacao';campCardPage=1;campListFilter={country:''};campStandingsState={season:'',round:'',autoRound:true,gamesScope:'round',futuresScope:'round'};campLeaderFilter={season:'',club:'',pos:'',query:''};jogadoresTab='artilharia';jogadoresFilter={periodMode:'season',season:'current',year:'current',camp:'',playCountry:'',club:'',nationality:'',pos:'',query:''};duplasMode='combined';page=p;edit=null;image=null;filter={camp:'',year:'',club:'',round:'',metric:'media',lineup:'with',attendance:'all'};const noticeMsg=schemaNoticeMessage();notify(noticeMsg,Boolean(noticeMsg));render()}document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>navigate(b.dataset.page));
+function navigate(p){selectedGameIds.clear();gamePage=1;futurePage=1;postponedPage=1;clubPage=1;playerPage=1;roundCamp='';playerFilter={clube:'',nacionalidade:'',posicao:'',nome:''};cadCampFilter={pais:'',nome:''};cadCampPage=1;cadClubFilter={pais:'',camp:'',nome:''};cadClubPage=1;cadStadiumFilter={pais:'',clube:'',nome:''};cadStadiumPage=1;selectedPlayerIds.clear();lastSelectedPlayerId=null;jogosView='list';jogosTab='realizados';jogosAutoRound=true;pendingFuturePrefill=null;lineupBatchQueue=null;lastInsertedGame=null;returnToGameFormAfterEdit=false;editingBatchItemIndex=null;initialLineupPasteMode='single';clubSort={key:'media',dir:'desc'};campSort={key:'media',dir:'desc'};roundSort={key:'rodada',dir:'asc'};clubPosSort={key:'pos',dir:'asc'};playerSort={key:'nome_popular',dir:'asc'};perfSort={key:'p',dir:'desc'};clubStatsId='';clubList={camp:'',season:'current',country:''};clubCardPage=1;campViewId='';campTab='classificacao';campCardPage=1;campListFilter={country:''};campStandingsState={season:'',round:'',autoRound:true,gamesScope:'round',futuresScope:'round'};campLeaderFilter={season:'',club:'',pos:'',query:''};jogadoresTab='artilharia';jogadoresFilter={periodMode:'season',season:'current',year:'current',camp:'',playCountry:'',club:'',nationality:'',pos:'',query:''};duplasMode='combined';page=p;edit=null;image=null;filter={camp:'',year:'',club:'',round:'',metric:'media',lineup:'with',attendance:'all'};const noticeMsg=schemaNoticeMessage();notify(noticeMsg,Boolean(noticeMsg));render()}document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>navigate(b.dataset.page));
 function render({replaceUrl=false}={}){activePlayersView=null;syncUrl(replaceUrl);renderPositionConflicts();updateOverdueNotificationUI();document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));$('#heading').textContent=names[page][0];$('#subtitle').textContent=names[page][1];document.title=`${names[page][0]} · Jogos e Gols`;({home, cadastros, jogos, clubes, campeonato, jogadores:jogadoresPage, analise, desempenho, danger}[page])()}
 function tabs(items,value,fn){const div=document.createElement('div');div.className='tabs';items.forEach(([id,label])=>{const b=document.createElement('button');b.textContent=label;b.classList.toggle('active',id===value);b.onclick=()=>fn(id);div.append(b)});content.append(div)}
 function panel(html){const el=document.createElement('div');el.className='panel';el.innerHTML=html;content.append(el);return el}
@@ -5596,10 +5600,18 @@ function cadastros(){
       };
     };
     renderNoClubPanel();
-    if(playerClubFilter&&!clubs.some(c=>c.id===playerClubFilter))playerClubFilter='';
+    const clubFilterItems=uniqueLabeledOptions((data.clubes||[]).map(c=>c.nome));
+    const natFilterItems=uniqueLabeledOptions((data.jogadores||[]).map(j=>j.nacionalidade));
+    const posFilterItems=PLAYER_POSITIONS.map(pos=>({value:pos,label:pos}));
     const filterBar=document.createElement('div');
     filterBar.className='filters';
-    filterBar.innerHTML=combo('Filtrar por clube','player_filter_club',clubs,playerClubFilter,true)+'<button type="button" class="secondary" id="clear-player-filter">Limpar filtro</button>';
+    filterBar.innerHTML=`
+      ${liveFilterCombo('Clube','player_filter_club',playerFilter.clube,'Todos · digite para filtrar')}
+      ${liveFilterCombo('Nacionalidade','player_filter_nat',playerFilter.nacionalidade,'Todas · digite para filtrar')}
+      ${liveFilterCombo('Posição','player_filter_pos',playerFilter.posicao,'Todas · digite para filtrar')}
+      <label>Jogador<input type="text" id="player-filter-nome" autocomplete="off" placeholder="Digite o nome do jogador…" value="${esc(playerFilter.nome)}"></label>
+      <button type="button" class="secondary" id="clear-player-filter">Limpar filtros</button>
+    `;
     content.append(filterBar);
     const bulkBarSlot=document.createElement('div');
     bulkBarSlot.className='bulk-bar';
@@ -5687,7 +5699,20 @@ function cadastros(){
     const renderPlayersTable=()=>{
       pruneSelectedPlayers();
       const prev=content.querySelector('#players-table');
-      const filteredPlayers=data.jogadores.filter(j=>!playerClubFilter||j.clube_id===playerClubFilter);
+      const clubQ=normalizeText(playerFilter.clube);
+      const natQ=normalizeText(playerFilter.nacionalidade);
+      const posQ=normalizeText(playerFilter.posicao);
+      const nomeQ=normalizeText(playerFilter.nome);
+      const filteredPlayers=data.jogadores.filter(j=>{
+        if(clubQ){
+          const clubLabel=j.clube_id?name('clubes',j.clube_id):'';
+          if(!normalizeText(clubLabel).includes(clubQ))return false;
+        }
+        if(natQ&&!normalizeText(j.nacionalidade).includes(natQ))return false;
+        if(posQ&&!normalizeText(j.posicao).includes(posQ))return false;
+        if(nomeQ&&!normalizeText(j.nome_popular).includes(nomeQ)&&!normalizeText(j.nome_completo).includes(nomeQ))return false;
+        return true;
+      });
       const rows=filteredPlayers.map(j=>{
         const clubLabel=j.clube_id?name('clubes',j.clube_id):'';
         const createdTs=j.created_at?Date.parse(j.created_at):null;
@@ -5845,8 +5870,20 @@ function cadastros(){
         (form.querySelector('[data-quick-paste]')||form.elements.namedItem('nome_popular'))?.focus();
       }
     };
-    const filterClubCombo=bindCombo(filterBar,'player_filter_club',clubs,v=>{playerClubFilter=v;playerPage=1;renderPlayersTable()},true);
-    filterBar.querySelector('#clear-player-filter').onclick=()=>{playerClubFilter='';playerPage=1;filterClubCombo.clear(false);renderPlayersTable()};
+    const filterClubCtrl=bindLiveFilterCombo(filterBar,'player_filter_club',clubFilterItems,{allLabel:'Todos',onInput:v=>{playerFilter.clube=v;playerPage=1;renderPlayersTable()}});
+    const filterNatCtrl=bindLiveFilterCombo(filterBar,'player_filter_nat',natFilterItems,{allLabel:'Todas',onInput:v=>{playerFilter.nacionalidade=v;playerPage=1;renderPlayersTable()}});
+    const filterPosCtrl=bindLiveFilterCombo(filterBar,'player_filter_pos',posFilterItems,{allLabel:'Todas',onInput:v=>{playerFilter.posicao=v;playerPage=1;renderPlayersTable()}});
+    const filterNomeInput=filterBar.querySelector('#player-filter-nome');
+    filterNomeInput.oninput=e=>{playerFilter.nome=e.target.value;playerPage=1;renderPlayersTable()};
+    filterBar.querySelector('#clear-player-filter').onclick=()=>{
+      playerFilter={clube:'',nacionalidade:'',posicao:'',nome:''};
+      playerPage=1;
+      if(filterClubCtrl){filterClubCtrl.input.value='';filterClubCtrl.close()}
+      if(filterNatCtrl){filterNatCtrl.input.value='';filterNatCtrl.close()}
+      if(filterPosCtrl){filterPosCtrl.input.value='';filterPosCtrl.close()}
+      filterNomeInput.value='';
+      renderPlayersTable();
+    };
     renderPlayersTable();
     return;
   }
@@ -5932,7 +5969,7 @@ function cadastros(){
         ${CAMP_FORMATS.map(opt=>`<label class="camp-format-check"><input type="checkbox" name="camp_formato" value="${esc(opt.value)}" ${initialCampFormat===opt.value?'checked':''}><span>${esc(opt.label)}</span></label>`).join('')}
       </div>
     </div>
-    <div class="camp-phases-panel" data-camp-phases ${campSupportsPhases(initialCampFormat)?'':'hidden'}>
+    <div class="camp-phases-panel" data-camp-phases ${campShowsPhaseEditor(initialCampFormat)?'':'hidden'}>
       <div class="camp-phases-head">
         <div>
           <h3>Fases do campeonato por temporada <small class="muted-tag">(opcional)</small></h3>
@@ -6187,7 +6224,7 @@ function cadastros(){
         }
         formatChecks.forEach(other=>{if(other!==cb)other.checked=false});
         selectedFormat=cb.value;
-        phasesPanel.hidden=!campSupportsPhases(selectedFormat);
+        phasesPanel.hidden=!campShowsPhaseEditor(selectedFormat);
         setPhaseError('');
       };
     });
@@ -6224,7 +6261,7 @@ function cadastros(){
       getLineupMode:()=>selectedLineupMode,
       getAllowOtherCountry:()=>selectedAllowOtherCountry,
       validateAndGetRules:()=>{
-        if(!campSupportsPhases(selectedFormat))return {ok:true,rules:[]};
+        if(!campShowsPhaseEditor(selectedFormat))return {ok:true,rules:[]};
         const hasDraft=Boolean(seasonInput.value.trim()||phaseInput.value.trim()||draftPhases.length);
         if(hasDraft&&!commitDraftRule())return {ok:false};
         sortPhaseRules();
@@ -6286,7 +6323,7 @@ function cadastros(){
       if(!tbRes.ok)return notify(tbRes.error,true);
       const criterios_desempate=tbRes.rules.length?tbRes.rules.map(({ordem,criterio})=>({ordem,criterio})):null;
       const permitir_clubes_outro_pais=Boolean(campFormatCtrl.getAllowOtherCountry());
-      return save('campeonatos',{nome:f.nome,pais:f.pais,formato,formato_temporada:formatoTemporada,escalacao_modo:escalacaoModo,permitir_clubes_outro_pais,criterios_desempate,imagem:image},{phaseRules:res.rules});
+      return save('campeonatos',{nome:f.nome,pais:f.pais,formato,formato_temporada:formatoTemporada,escalacao_modo:escalacaoModo,permitir_clubes_outro_pais,criterios_desempate,imagem:image},campShowsPhaseEditor(formato)?{phaseRules:res.rules}:{});
     }
     if(club){
       const importar_escalacao=Boolean(form.elements.namedItem('importar_escalacao')?.checked);
@@ -6294,16 +6331,268 @@ function cadastros(){
     }
     save(reg,{nome:f.nome,pais:f.pais,imagem:image});
   };
-  const rows=data[reg].slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(x=>[(stadium?lazyImg(x,'estadios'):img(x))+esc(x.nome),esc(x.pais),...(club?[`<span class="format-pill ${clubImportsLineup(x)?'is-com_elenco':''}">${clubImportsLineup(x)?'Importar':'Manual'}</span>`]:[]),...(camp?[`<span class="format-pill">${esc(campSeasonFormatLabel(x))}</span>`,`<span class="format-pill ${campOnlySquadLineups(x)?'is-com_elenco':''}">${esc(campLineupModeLabel(x))}</span>`,`<span class="format-pill ${campAllowsOtherCountryClubs(x)?'is-com_elenco':''}">${esc(campClubCountryLabel(x))}</span>`,`<span class="format-pill is-${esc(normalizeCampFormat(x.formato))}">${esc(campFormatLabel(x))}</span>`]:[]),...(stadium?[esc(stadiumClubsLabel(x)),fmt(x.capacidade)]:[]),(stadium&&outdatedGames(x).length?`<button type="button" data-sync-capacity="${esc(x.id)}">Atualizar jogos (${fmt(outdatedGames(x).length)})</button> `:'')+actions(x)]);
-  const list=table(['Nome','País',...(club?['Escalação']:[]),...(camp?['Temporada','Escalações','Clubes','Formato']:[]),...(stadium?['Clubes mandantes','Capacidade']:[]),'Ações'],rows);
-  bindActions(list,reg);
-  if(stadium)ensureImagesLoaded('estadios',data.estadios.map(s=>s.id));
-  list.querySelectorAll('[data-sync-capacity]').forEach(b=>b.onclick=()=>syncStadiumCapacity(b.dataset.syncCapacity));
+  const filterBar=document.createElement('div');
+  filterBar.className='filters';
+  if(camp){
+    const campPaisItems=uniqueLabeledOptions((data.campeonatos||[]).map(c=>c.pais));
+    filterBar.innerHTML=`
+      ${liveFilterCombo('País','cad_camp_pais',cadCampFilter.pais,'Todos · digite para filtrar')}
+      <label>Campeonato<input type="text" id="cad-camp-nome" autocomplete="off" placeholder="Digite o nome do campeonato…" value="${esc(cadCampFilter.nome)}"></label>
+      <button type="button" class="secondary" id="cad-clear-filter">Limpar filtros</button>
+    `;
+    content.append(filterBar);
+    const campCols=[
+      {key:'nome',label:'Nome',type:'string',defaultDir:'asc',className:'col-left'},
+      {key:'pais',label:'País',type:'string',defaultDir:'asc'},
+      {key:'temporada',label:'Temporada',type:'string',defaultDir:'asc'},
+      {key:'escalacoes',label:'Escalações',type:'string',defaultDir:'asc'},
+      {key:'clubes',label:'Clubes',type:'string',defaultDir:'asc'},
+      {key:'formato',label:'Formato',type:'string',defaultDir:'asc'},
+      {key:'acoes',label:'Ações',sortable:false}
+    ];
+    const renderCampTable=()=>{
+      const prev=content.querySelector('#cad-camp-table');
+      const paisQ=normalizeText(cadCampFilter.pais);
+      const nomeQ=normalizeText(cadCampFilter.nome);
+      const filtered=(data.campeonatos||[]).filter(c=>{
+        if(paisQ&&!normalizeText(c.pais).includes(paisQ))return false;
+        if(nomeQ&&!normalizeText(c.nome).includes(nomeQ))return false;
+        return true;
+      });
+      const rows=filtered.map(c=>({
+        id:c.id,
+        values:{
+          nome:c.nome||'',
+          pais:c.pais||'',
+          temporada:campSeasonFormatLabel(c),
+          escalacoes:campLineupModeLabel(c),
+          clubes:campClubCountryLabel(c),
+          formato:campFormatLabel(c)
+        },
+        cells:[
+          img(c)+esc(c.nome),
+          esc(c.pais),
+          `<span class="format-pill">${esc(campSeasonFormatLabel(c))}</span>`,
+          `<span class="format-pill ${campOnlySquadLineups(c)?'is-com_elenco':''}">${esc(campLineupModeLabel(c))}</span>`,
+          `<span class="format-pill ${campAllowsOtherCountryClubs(c)?'is-com_elenco':''}">${esc(campClubCountryLabel(c))}</span>`,
+          `<span class="format-pill is-${esc(normalizeCampFormat(c.formato))}">${esc(campFormatLabel(c))}</span>`,
+          actions(c)
+        ]
+      }));
+      const {panel:tp,pageInfo}=sortableTable({
+        id:'cad-camp-table',
+        columns:campCols,
+        rows,
+        sort:cadCampSort,
+        onSort:next=>{cadCampSort=next;cadCampPage=1;renderCampTable()},
+        pagination:{
+          currentPage:cadCampPage,
+          pageSize:CADASTRO_PAGE_SIZE,
+          itemLabel:'campeonatos',
+          ariaLabel:'Paginação de campeonatos',
+          onPageChange:next=>{cadCampPage=next;renderCampTable()}
+        }
+      });
+      if(pageInfo)cadCampPage=pageInfo.current;
+      if(prev)prev.replaceWith(tp);
+      bindActions(tp,'campeonatos');
+    };
+    const campPaisCtrl=bindLiveFilterCombo(filterBar,'cad_camp_pais',campPaisItems,{allLabel:'Todos',onInput:v=>{cadCampFilter.pais=v;cadCampPage=1;renderCampTable()}});
+    const campNomeInput=filterBar.querySelector('#cad-camp-nome');
+    campNomeInput.oninput=e=>{cadCampFilter.nome=e.target.value;cadCampPage=1;renderCampTable()};
+    filterBar.querySelector('#cad-clear-filter').onclick=()=>{
+      cadCampFilter={pais:'',nome:''};
+      cadCampPage=1;
+      if(campPaisCtrl){campPaisCtrl.input.value='';campPaisCtrl.close()}
+      campNomeInput.value='';
+      renderCampTable();
+    };
+    renderCampTable();
+  }else if(club){
+    const clubPaisItems=uniqueLabeledOptions((data.clubes||[]).map(c=>c.pais));
+    const clubCampItems=uniqueLabeledOptions((data.campeonatos||[]).map(c=>c.nome));
+    const clubIdsByCamp=new Map();
+    const addCampClub=(campId,clubId)=>{
+      if(!campId||!clubId)return;
+      let s=clubIdsByCamp.get(campId);
+      if(!s){s=new Set();clubIdsByCamp.set(campId,s)}
+      s.add(clubId);
+    };
+    for(const j of (data.jogos||[])){addCampClub(j.campeonato_id,j.casa_id);addCampClub(j.campeonato_id,j.fora_id)}
+    for(const jf of (data.jogos_futuros||[])){addCampClub(jf.campeonato_id,jf.casa_id);addCampClub(jf.campeonato_id,jf.fora_id)}
+    filterBar.innerHTML=`
+      ${liveFilterCombo('País','cad_club_pais',cadClubFilter.pais,'Todos · digite para filtrar')}
+      ${liveFilterCombo('Campeonato','cad_club_camp',cadClubFilter.camp,'Todos · digite para filtrar')}
+      <label>Clube<input type="text" id="cad-club-nome" autocomplete="off" placeholder="Digite o nome do clube…" value="${esc(cadClubFilter.nome)}"></label>
+      <button type="button" class="secondary" id="cad-clear-filter">Limpar filtros</button>
+    `;
+    content.append(filterBar);
+    const clubCols=[
+      {key:'nome',label:'Nome',type:'string',defaultDir:'asc',className:'col-left'},
+      {key:'pais',label:'País',type:'string',defaultDir:'asc'},
+      {key:'escalacao',label:'Escalação',type:'string',defaultDir:'asc'},
+      {key:'acoes',label:'Ações',sortable:false}
+    ];
+    const renderClubTable=()=>{
+      const prev=content.querySelector('#cad-club-table');
+      const paisQ=normalizeText(cadClubFilter.pais);
+      const campQ=normalizeText(cadClubFilter.camp);
+      const nomeQ=normalizeText(cadClubFilter.nome);
+      let matchingCamps=null;
+      if(campQ){
+        const exact=(data.campeonatos||[]).filter(c=>normalizeText(c.nome)===campQ);
+        matchingCamps=exact.length?exact:(data.campeonatos||[]).filter(c=>normalizeText(c.nome).includes(campQ));
+      }
+      const filtered=(data.clubes||[]).filter(c=>{
+        if(paisQ&&!normalizeText(c.pais).includes(paisQ))return false;
+        if(nomeQ&&!normalizeText(c.nome).includes(nomeQ))return false;
+        if(matchingCamps){
+          if(!matchingCamps.length)return false;
+          const hit=matchingCamps.some(campObj=>{
+            const ids=clubIdsByCamp.get(campObj.id);
+            if(ids&&ids.size)return ids.has(c.id);
+            return clubMatchesCampNativeCountry(c,campObj);
+          });
+          if(!hit)return false;
+        }
+        return true;
+      });
+      const rows=filtered.map(c=>({
+        id:c.id,
+        values:{
+          nome:c.nome||'',
+          pais:c.pais||'',
+          escalacao:clubImportsLineup(c)?'Importar':'Manual'
+        },
+        cells:[
+          img(c)+esc(c.nome),
+          esc(c.pais),
+          `<span class="format-pill ${clubImportsLineup(c)?'is-com_elenco':''}">${clubImportsLineup(c)?'Importar':'Manual'}</span>`,
+          actions(c)
+        ]
+      }));
+      const {panel:tp,pageInfo}=sortableTable({
+        id:'cad-club-table',
+        columns:clubCols,
+        rows,
+        sort:cadClubSort,
+        onSort:next=>{cadClubSort=next;cadClubPage=1;renderClubTable()},
+        pagination:{
+          currentPage:cadClubPage,
+          pageSize:CADASTRO_PAGE_SIZE,
+          itemLabel:'clubes',
+          ariaLabel:'Paginação de clubes',
+          onPageChange:next=>{cadClubPage=next;renderClubTable()}
+        }
+      });
+      if(pageInfo)cadClubPage=pageInfo.current;
+      if(prev)prev.replaceWith(tp);
+      bindActions(tp,'clubes');
+    };
+    const clubPaisCtrl=bindLiveFilterCombo(filterBar,'cad_club_pais',clubPaisItems,{allLabel:'Todos',onInput:v=>{cadClubFilter.pais=v;cadClubPage=1;renderClubTable()}});
+    const clubCampCtrl=bindLiveFilterCombo(filterBar,'cad_club_camp',clubCampItems,{allLabel:'Todos',onInput:v=>{cadClubFilter.camp=v;cadClubPage=1;renderClubTable()}});
+    const clubNomeInput=filterBar.querySelector('#cad-club-nome');
+    clubNomeInput.oninput=e=>{cadClubFilter.nome=e.target.value;cadClubPage=1;renderClubTable()};
+    filterBar.querySelector('#cad-clear-filter').onclick=()=>{
+      cadClubFilter={pais:'',camp:'',nome:''};
+      cadClubPage=1;
+      if(clubPaisCtrl){clubPaisCtrl.input.value='';clubPaisCtrl.close()}
+      if(clubCampCtrl){clubCampCtrl.input.value='';clubCampCtrl.close()}
+      clubNomeInput.value='';
+      renderClubTable();
+    };
+    renderClubTable();
+  }else if(stadium){
+    const stPaisItems=uniqueLabeledOptions((data.estadios||[]).map(s=>s.pais));
+    const stClubItems=uniqueLabeledOptions((data.clubes||[]).map(c=>c.nome));
+    filterBar.innerHTML=`
+      ${liveFilterCombo('País','cad_stadium_pais',cadStadiumFilter.pais,'Todos · digite para filtrar')}
+      ${liveFilterCombo('Clube','cad_stadium_clube',cadStadiumFilter.clube,'Todos · digite para filtrar')}
+      <label>Estádio<input type="text" id="cad-stadium-nome" autocomplete="off" placeholder="Digite o nome do estádio…" value="${esc(cadStadiumFilter.nome)}"></label>
+      <button type="button" class="secondary" id="cad-clear-filter">Limpar filtros</button>
+    `;
+    content.append(filterBar);
+    const stadiumCols=[
+      {key:'nome',label:'Nome',type:'string',defaultDir:'asc',className:'col-left'},
+      {key:'pais',label:'País',type:'string',defaultDir:'asc'},
+      {key:'clubes',label:'Clubes mandantes',type:'string',defaultDir:'asc'},
+      {key:'capacidade',label:'Capacidade',type:'number',defaultDir:'desc'},
+      {key:'acoes',label:'Ações',sortable:false}
+    ];
+    const renderStadiumTable=()=>{
+      const prev=content.querySelector('#cad-stadium-table');
+      const paisQ=normalizeText(cadStadiumFilter.pais);
+      const clubeQ=normalizeText(cadStadiumFilter.clube);
+      const nomeQ=normalizeText(cadStadiumFilter.nome);
+      const filtered=(data.estadios||[]).filter(s=>{
+        if(paisQ&&!normalizeText(s.pais).includes(paisQ))return false;
+        if(nomeQ&&!normalizeText(s.nome).includes(nomeQ))return false;
+        if(clubeQ){
+          const clubNames=stadiumClubIds(s).map(id=>name('clubes',id));
+          if(!clubNames.some(cn=>normalizeText(cn).includes(clubeQ)))return false;
+        }
+        return true;
+      });
+      const rows=filtered.map(s=>{
+        const clubsLabel=stadiumClubsLabel(s);
+        const outCount=outdatedGames(s).length;
+        return {
+          id:s.id,
+          values:{
+            nome:s.nome||'',
+            pais:s.pais||'',
+            clubes:clubsLabel,
+            capacidade:s.capacidade!=null?Number(s.capacidade):null
+          },
+          cells:[
+            lazyImg(s,'estadios')+esc(s.nome),
+            esc(s.pais),
+            esc(clubsLabel),
+            fmt(s.capacidade),
+            (outCount?`<button type="button" data-sync-capacity="${esc(s.id)}">Atualizar jogos (${fmt(outCount)})</button> `:'')+actions(s)
+          ]
+        };
+      });
+      const {panel:tp,sorted,pageInfo}=sortableTable({
+        id:'cad-stadium-table',
+        columns:stadiumCols,
+        rows,
+        sort:cadStadiumSort,
+        onSort:next=>{cadStadiumSort=next;cadStadiumPage=1;renderStadiumTable()},
+        pagination:{
+          currentPage:cadStadiumPage,
+          pageSize:CADASTRO_PAGE_SIZE,
+          itemLabel:'estádios',
+          ariaLabel:'Paginação de estádios',
+          onPageChange:next=>{cadStadiumPage=next;renderStadiumTable()}
+        }
+      });
+      if(pageInfo)cadStadiumPage=pageInfo.current;
+      if(prev)prev.replaceWith(tp);
+      bindActions(tp,'estadios');
+      const visibleSlice=pageInfo?sorted.slice(pageInfo.start,pageInfo.end):sorted;
+      ensureImagesLoaded('estadios',visibleSlice.map(r=>r.id));
+      tp.querySelectorAll('[data-sync-capacity]').forEach(b=>b.onclick=()=>syncStadiumCapacity(b.dataset.syncCapacity));
+    };
+    const stPaisCtrl=bindLiveFilterCombo(filterBar,'cad_stadium_pais',stPaisItems,{allLabel:'Todos',onInput:v=>{cadStadiumFilter.pais=v;cadStadiumPage=1;renderStadiumTable()}});
+    const stClubCtrl=bindLiveFilterCombo(filterBar,'cad_stadium_clube',stClubItems,{allLabel:'Todos',onInput:v=>{cadStadiumFilter.clube=v;cadStadiumPage=1;renderStadiumTable()}});
+    const stNomeInput=filterBar.querySelector('#cad-stadium-nome');
+    stNomeInput.oninput=e=>{cadStadiumFilter.nome=e.target.value;cadStadiumPage=1;renderStadiumTable()};
+    filterBar.querySelector('#cad-clear-filter').onclick=()=>{
+      cadStadiumFilter={pais:'',clube:'',nome:''};
+      cadStadiumPage=1;
+      if(stPaisCtrl){stPaisCtrl.input.value='';stPaisCtrl.close()}
+      if(stClubCtrl){stClubCtrl.input.value='';stClubCtrl.close()}
+      stNomeInput.value='';
+      renderStadiumTable();
+    };
+    renderStadiumTable();
+  }
 }
 function campFormatLabel(camp){
   const fmtKey=normalizeCampFormat(camp?.formato);
   const found=CAMP_FORMATS.find(f=>f.value===fmtKey)||CAMP_FORMATS[1];
-  if(campSupportsPhases(fmtKey)){
+  if(campShowsPhaseEditor(fmtKey)){
     const count=championshipPhaseRules(camp?.id).length;
     return count?`${found.label} (${count} ${count===1?'regra':'regras'})`:found.label;
   }
@@ -15107,7 +15396,7 @@ function desempenho(){
 }
 function home(){content.innerHTML='';const active=realizedGames();let s=stats(active);metrics([['Partidas',fmt(s.jogos)],['Clubes',fmt(data.clubes.length)],['Campeonatos',fmt(data.campeonatos.length)],['Estádios',fmt(data.estadios.length)],['Público total',fmt(s.total)],['Média ocupação',s.ocupCount?pct(s.ocup):'—']]);const p=panel('<h2>Seu espaço de análise</h2><p>Cadastre campeonatos, clubes e estádios antes de registrar partidas. Os indicadores são calculados apenas com seus registros reais.</p><div class="actions"><button data-go="cadastros">Cadastrar dados</button><button class="secondary" data-go="jogos">Registrar partida</button></div>');p.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>navigate(b.dataset.go));let points=[...group(active,j=>j.data.slice(0,7))].sort(([a],[b])=>a.localeCompare(b)).map(([label,arr])=>({label:label.slice(5)+'/'+label.slice(0,4),value:stats(arr).media})).filter(pt=>pt.value!=null);chart(points,'Evolução mensal do público','media')}
 
-const APP_VERSION=119;
+const APP_VERSION=120;
 (()=>{
   let bannerShown=false;
   let checking=false;

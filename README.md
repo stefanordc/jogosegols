@@ -127,3 +127,11 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 119
 - **Clubes de outros países por campeonato** (`migration_campeonato_clubes_outro_pais.sql` / coluna `campeonatos.permitir_clubes_outro_pais`): no cadastro/edição de campeonatos, é possível escolher entre **Somente do país do campeonato** (padrão) ou **Permitir clubes de outro país**, liberando a seleção, busca, vínculo e colagem (Jogos Realizados e Jogos Futuros) de clubes de qualquer país — já ativado para a **MLS** (ex.: clubes do Canadá).
+
+### Versão 120
+- **Melhorias na página de Cadastros**:
+  - Removido o bloco de cadastro de **Fases do campeonato por temporada** quando o tipo selecionado for **Misto** (mantido apenas para **Mata-mata**).
+  - **Campeonatos**: filtros digitáveis em tempo real por **País** e **Nome do campeonato**, com paginação de **20 em 20**.
+  - **Clubes**: filtros digitáveis em tempo real por **País**, **Campeonato** e **Nome do clube**, com paginação de **20 em 20**.
+  - **Estádios**: filtros digitáveis em tempo real por **País**, **Clube** e **Nome do estádio**, com paginação de **20 em 20**.
+  - **Jogadores**: filtros digitáveis em tempo real por **Clube**, **Nacionalidade**, **Posição** e **Nome do jogador**.
