@@ -145,7 +145,7 @@ function positionSelect(value=''){return `<label>Posição<select name="posicao"
 function shirtNumberField(value=''){return `<label>Número da camisa<input name="numero_camisa" type="number" min="1" max="999" step="1" value="${esc(value??'')}" placeholder="Ex.: 10"></label>`}
 function quickPasteMarkup({multi=false}={}){
   if(multi){
-    return `<div class="quick-import"><label class="quick-import-label" for="quick-player-paste">Colar dados dos jogadores (um ou vários, um por linha — cabeçalho e coluna # opcionais, foto na última coluna)</label><div class="quick-import-row quick-import-row-multi"><textarea id="quick-player-paste" rows="4" data-quick-paste autocomplete="off" placeholder="Cole a tabela ou linhas dos jogadores (cabeçalho opcional, coluna # aceita e URL da foto no final)&#10;Ex.: 1&#9;Guido Herrera&#9;Guido Gabriel Herrera&#9;Goleiro&#9;29/02/1992&#9;Argentina&#9;1.400.000&#9;17&#9;https://..."></textarea><button type="button" class="secondary" data-process-paste>Processar</button></div><div class="batch-progress" data-batch-progress hidden></div></div>`;
+    return `<div class="quick-import"><label class="quick-import-label" for="quick-player-paste">Colar dados dos jogadores (um ou vários, um por linha — cabeçalho e coluna # opcionais, foto e clube nas últimas colunas — com a coluna Clube, vários clubes de uma vez)</label><div class="quick-import-row quick-import-row-multi"><textarea id="quick-player-paste" rows="4" data-quick-paste autocomplete="off" placeholder="Cole a tabela ou linhas dos jogadores (cabeçalho opcional, coluna # aceita e URL da foto no final)&#10;Ex.: 1&#9;Guido Herrera&#9;Guido Gabriel Herrera&#9;Goleiro&#9;29/02/1992&#9;Argentina&#9;1.400.000&#9;17&#9;https://..."></textarea><button type="button" class="secondary" data-process-paste>Processar</button></div><div class="batch-progress" data-batch-progress hidden></div></div>`;
   }
   return `<div class="quick-import"><label class="quick-import-label" for="quick-player-paste">Colar linha de dados do jogador</label><div class="quick-import-row"><input id="quick-player-paste" type="text" data-quick-paste autocomplete="off" placeholder="Ex.: 1    Guido Herrera    Guido Gabriel Herrera    Goleiro    29/02/1992    Argentina    1.400.000    17    https://..."><button type="button" class="secondary" data-process-paste>Processar</button></div></div>`;
 }
@@ -643,7 +643,7 @@ const PLAYER_PASTE_HEADER_TOKENS=new Set([
   'nacionalidade','pais',
   'valor de mercado','valor','mercado',
   'numero da camisa','camisa',
-  'foto','imagem','url','link'
+  'foto','imagem','url','link','clube','time','equipe'
 ]);
 function isPlayerPasteHeaderLine(raw){
   const line=String(raw??'').replace(/[\u200b-\u200d\ufeff]/g,'').trim();
@@ -994,14 +994,14 @@ function renderBatchProgress(container,q,{onJump,onPrev,onSkip,onClear}){
   const unsaved=total-saved;
   const percent=Math.round((saved/total)*100);
   const currentItem=q.items[q.index];
-  const currentName=currentItem?.parsed?.values?.nome_popular||currentItem?.parsed?.values?.nome_completo||`Linha ${current}`;
+  const currentName=(currentItem?.parsed?.values?.nome_popular||currentItem?.parsed?.values?.nome_completo||`Linha ${current}`)+(currentItem?.clubName?` · ${currentItem.clubName}`:'');
   const statusLabels={saved:'salvo',skipped:'pulado',pending:'pendente',error:'erro ao salvar'};
   let barHtml='';
   if(total<=60){
     barHtml=`<div class="batch-bar batch-bar-segmented" role="progressbar" aria-label="Progresso de preenchimento dos jogadores" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${current}" aria-valuetext="Jogador ${current} de ${total} — ${esc(currentName)}">${q.items.map((it,i)=>{
       const isCurrent=i===q.index;
       const cls=isCurrent?'is-current':it.status==='saved'?'is-saved':it.status==='error'?'is-error':it.status==='skipped'?'is-skipped':'is-pending';
-      const label=it.parsed.values.nome_popular||it.parsed.values.nome_completo||`Linha ${i+1}`;
+      const label=(it.parsed.values.nome_popular||it.parsed.values.nome_completo||`Linha ${i+1}`)+(it.clubName?` · ${it.clubName}`:'');
       const stateText=isCurrent?'atual':statusLabels[it.status];
       return `<button type="button" class="batch-seg ${cls}" data-batch-jump="${i}" title="${i+1} de ${total} · ${esc(label)} (${stateText})" aria-label="Jogador ${i+1} de ${total}: ${esc(label)} (${stateText})" ${it.status==='saved'?'disabled':''}></button>`;
     }).join('')}</div>`;
@@ -1037,7 +1037,27 @@ async function copyText(text){
     return ok;
   }catch{return false}
 }
-function bindQuickPlayerPaste(form,{multi=false,isPosPinned=()=>false,getPinnedPos=()=>'',message=notify,onClearImage=()=>{},onSetImage=()=>{},onLoadingImage=()=>{},onFailedPhoto=()=>{},hasImage=()=>false,onAutoSave=null}={}){
+function resolveClubByName(nameRaw){
+  const k=normalizePlayerKey(nameRaw);
+  if(!k)return null;
+  const strip=v=>v.replace(/^(club|cf|fc|ca|cd|cp)\s+/,'').trim();
+  const list=data.clubes||[];
+  return list.find(c=>normalizePlayerKey(c.nome)===k)||list.find(c=>strip(normalizePlayerKey(c.nome))===strip(k))||null;
+}
+function extractClubFromPasteLine(raw){
+  const line=String(raw??'');
+  const m=line.match(/^(.*?https?:\/\/[^\s<>"'|)\]]+)\s+(\S.*?)\s*$/);
+  if(m&&!/^https?:/i.test(m[2]))return {line:m[1],clubName:m[2].trim()};
+  const sep=line.includes('\t')?'\t':null;
+  const parts=sep?line.split(sep):line.split(/\s{2,}/);
+  const last=(parts[parts.length-1]??'').trim();
+  if(parts.length>1&&last&&!extractPhotoUrl(last)&&resolveClubByName(last)){
+    return {line:parts.slice(0,-1).join(sep||'  '),clubName:last};
+  }
+  return {line,clubName:''};
+}
+const PLACEHOLDER_PHOTO_RE=/no_photo_\d+\./i;
+function bindQuickPlayerPaste(form,{multi=false,isPosPinned=()=>false,getPinnedPos=()=>'',message=notify,onClearImage=()=>{},onSetImage=()=>{},onLoadingImage=()=>{},onFailedPhoto=()=>{},hasImage=()=>false,onAutoSave=null,onSetClub=null}={}){
   const pasteInput=form.querySelector('[data-quick-paste]');
   const btn=form.querySelector('[data-process-paste]');
   const progressEl=form.querySelector('[data-batch-progress]');
@@ -1071,6 +1091,7 @@ function bindQuickPlayerPaste(form,{multi=false,isPosPinned=()=>false,getPinnedP
     const curPhotoGen=++photoGen;
     const queueRef=multi?playerQueue:null;
     const {values,missing,rawPosicao}=parsed;
+    if(multi&&item?.clubName&&typeof onSetClub==='function')onSetClub(item.clubId||'');
     const missingSet=new Set(missing);
     let hasMissing=false;
     for(const key of PLAYER_PASTE_FIELDS){
@@ -1109,7 +1130,7 @@ function bindQuickPlayerPaste(form,{multi=false,isPosPinned=()=>false,getPinnedP
       if(missingName)reasons.push('no_name');
       if(needsPosition)reasons.push('no_position');
       if(foreignFullName||foreignPopularName)reasons.push('foreign_name');
-      if(!hasPhoto&&!photoLoading)reasons.push(photoFailed?'photo_failed':'no_photo');
+      if(!hasPhoto&&!photoLoading&&!item?.noPhotoSource)reasons.push(photoFailed?'photo_failed':'no_photo');
       if(invalidValor)reasons.push('invalid_value');
       if(invalidShirt)reasons.push('invalid_shirt');
       return {reasons,dup,dupLineupKey,hasClub,currentClubId,currentPos,needsPosition,foreignFullName,foreignPopularName,valorNum,shirtNum};
@@ -1145,7 +1166,7 @@ function bindQuickPlayerPaste(form,{multi=false,isPosPinned=()=>false,getPinnedP
     const photoNote=photoSummary?` (${photoSummary})`:'';
     const queueLabel=queueInfo?`Jogador ${queueInfo.current} de ${queueInfo.total}`:'';
     const reasonText=code=>{
-      if(code==='no_club')return 'selecione (ou fixe) o clube';
+      if(code==='no_club')return item?.clubName&&!item.clubId?`clube "${item.clubName}" não encontrado no cadastro (cadastre o clube ou selecione outro)`:'selecione (ou fixe) o clube';
       if(code==='no_name')return 'preencha o nome popular';
       if(code==='no_position')return rawPosicao?`posição "${rawPosicao}" não reconhecida`:'sem posição';
       if(code==='foreign_name')return foreignFullName?'nome completo em outro idioma/alfabeto':'nome popular em outro idioma/alfabeto';
@@ -1317,7 +1338,7 @@ function bindQuickPlayerPaste(form,{multi=false,isPosPinned=()=>false,getPinnedP
         loadCurrentQueueItem({prefix:'Jogador pulado. ',autoSave:true});
       },
       onClear:()=>{
-        if(playerQueue?.isBulk&&!playerQueue.items.some(it=>it.status==='saved')){
+        if(playerQueue?.isBulk&&!playerQueue.multiClub&&!playerQueue.items.some(it=>it.status==='saved')){
           const cur=readLastBulkPlayerPaste();
           if(cur&&cur.signature===playerQueue.signature){
             storeLastBulkPlayerPaste(playerQueue.prevBulkPaste||null);
@@ -1354,11 +1375,13 @@ function bindQuickPlayerPaste(form,{multi=false,isPosPinned=()=>false,getPinnedP
     if(multi){
       const lines=splitPlayerPasteLines(text).filter(l=>!isPlayerPasteHeaderLine(l));
       if(!lines.length){message('Cole os dados do jogador antes de processar.',true);pasteInput.focus();return}
+      const prepared=lines.map(extractClubFromPasteLine);
+      const multiClub=prepared.some(x=>x.clubName);
       const isBulk=lines.length>1;
       const currentClubId=form.elements.namedItem('clube_id')?.value||'';
       const signature=lines.map(l=>l.trim()).join('\n');
       const prevBulk=readLastBulkPlayerPaste();
-      if(isBulk&&currentClubId&&prevBulk&&prevBulk.clubId===currentClubId&&prevBulk.signature!==signature){
+      if(!multiClub&&isBulk&&currentClubId&&prevBulk&&prevBulk.clubId===currentClubId&&prevBulk.signature!==signature){
         const clubLabel=name('clubes',currentClubId);
         message(`Não é permitido processar dois elencos diferentes seguidos para o mesmo clube (${clubLabel}). Altere o clube antes de continuar.`,true);
         const clubInput=form.querySelector('[data-key="clube_id"] input[type="text"]');
@@ -1366,14 +1389,16 @@ function bindQuickPlayerPaste(form,{multi=false,isPosPinned=()=>false,getPinnedP
         else form.querySelector('[data-pin="clube_id"]')?.focus();
         return;
       }
-      const items=lines.map(raw=>{
+      const items=prepared.map(({line:raw,clubName})=>{
         const parsed=parsePlayerPaste(raw);
-        return {raw,parsed,status:'pending',photoUrl:parsed.photoUrl||null,photoData:undefined,photoPromise:null};
+        const noPhotoSource=Boolean(parsed.photoUrl&&PLACEHOLDER_PHOTO_RE.test(parsed.photoUrl));
+        const club=clubName?resolveClubByName(clubName):null;
+        return {raw,parsed,status:'pending',photoUrl:noPhotoSource?null:(parsed.photoUrl||null),noPhotoSource,clubName,clubId:club?.id||'',photoData:undefined,photoPromise:null};
       });
       const withPhotos=items.filter(it=>Boolean(it.photoUrl)).length;
       const photoSummary=withPhotos?`${withPhotos} de ${items.length} ${withPhotos===1?'foto identificada':'fotos identificadas'}`:'';
-      playerQueue={items,index:0,autoSavedTotal:0,autoSavedRun:0,isBulk,signature,prevBulkPaste:prevBulk};
-      if(isBulk&&currentClubId)storeLastBulkPlayerPaste({clubId:currentClubId,signature});
+      playerQueue={items,index:0,autoSavedTotal:0,autoSavedRun:0,isBulk,multiClub,signature,prevBulkPaste:prevBulk};
+      if(!multiClub&&isBulk&&currentClubId)storeLastBulkPlayerPaste({clubId:currentClubId,signature});
       pasteInput.value='';
       onClearImage();
       loadCurrentQueueItem({photoSummary,autoSave:true});
@@ -1549,7 +1574,7 @@ function loadBgFailedPlayer(errId){
 function saveNewPlayerInstant(payload,{auto=false}={}){
   const queueRef=playerQueue?.items?.length?playerQueue:null;
   const queueIdx=queueRef?queueRef.index:null;
-  if(queueRef?.isBulk&&payload.clube_id){
+  if(queueRef?.isBulk&&!queueRef.multiClub&&payload.clube_id){
     storeLastBulkPlayerPaste({clubId:payload.clube_id,signature:queueRef.signature});
   }
   edit=null;
@@ -5664,7 +5689,7 @@ function cadastros(){
       });
     }
     const clubCombo=bindCombo(p,'clube_id',()=>options('clubes'),()=>{},false,{includeAll:false,autoSelectOnBlur:true});
-    quickPaste=bindQuickPlayerPaste(form,{multi:!edit,isPosPinned:()=>Boolean(canPinPlayer&&pins.jogadores_posicao),getPinnedPos:()=>canPinPlayer?(pins.jogadores_posicao||''):'',onClearImage:()=>pasteCtrl.clear(),onSetImage:v=>pasteCtrl.set(v),onLoadingImage:f=>pasteCtrl.setLoading(f),onFailedPhoto:(u,retry)=>pasteCtrl.setFailed(u,retry),hasImage:()=>Boolean(image),onAutoSave:payload=>saveNewPlayerInstant(payload,{auto:true})});
+    quickPaste=bindQuickPlayerPaste(form,{multi:!edit,isPosPinned:()=>Boolean(canPinPlayer&&pins.jogadores_posicao),getPinnedPos:()=>canPinPlayer?(pins.jogadores_posicao||''):'',onClearImage:()=>pasteCtrl.clear(),onSetImage:v=>pasteCtrl.set(v),onLoadingImage:f=>pasteCtrl.setLoading(f),onFailedPhoto:(u,retry)=>pasteCtrl.setFailed(u,retry),hasImage:()=>Boolean(image),onAutoSave:payload=>saveNewPlayerInstant(payload,{auto:true}),onSetClub:id=>{const c=clubs.find(v=>v.id===id);if(c)clubCombo.choose(c,false);else clubCombo.clear(false)}});
     if(canPinPlayer){
       const clubBtn=p.querySelector('[data-pin="clube_id"]');
       const refreshClubPin=()=>{
@@ -16221,31 +16246,3 @@ function desempenho(){
   renderPerfTable();
 }
 function home(){content.innerHTML='';const active=realizedGames();let s=stats(active);metrics([['Partidas',fmt(s.jogos)],['Clubes',fmt(data.clubes.length)],['Campeonatos',fmt(data.campeonatos.length)],['Estádios',fmt(data.estadios.length)],['Público total',fmt(s.total)],['Média ocupação',s.ocupCount?pct(s.ocup):'—']]);const p=panel('<h2>Seu espaço de análise</h2><p>Cadastre campeonatos, clubes e estádios antes de registrar partidas. Os indicadores são calculados apenas com seus registros reais.</p><div class="actions"><button data-go="cadastros">Cadastrar dados</button><button class="secondary" data-go="jogos">Registrar partida</button></div>');p.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>navigate(b.dataset.go));let points=[...group(active,j=>j.data.slice(0,7))].sort(([a],[b])=>a.localeCompare(b)).map(([label,arr])=>({label:label.slice(5)+'/'+label.slice(0,4),value:stats(arr).media})).filter(pt=>pt.value!=null);chart(points,'Evolução mensal do público','media')}
-
-const APP_VERSION=125;
-(()=>{
-  let bannerShown=false;
-  let checking=false;
-  const checkUpdate=async()=>{
-    if(bannerShown||checking||document.hidden)return;
-    checking=true;
-    try{
-      const r=await fetch(`/index.html?vcheck=${Date.now()}`,{cache:'no-store'});
-      if(!r.ok)return;
-      const html=await r.text();
-      const m=html.match(/Versão\s+(\d+)/);
-      const remoteVer=m?Number(m[1]):0;
-      if(remoteVer>APP_VERSION&&!bannerShown){
-        bannerShown=true;
-        const bar=document.createElement('div');
-        bar.className='app-update-banner';
-        bar.setAttribute('role','alert');
-        bar.innerHTML=`<span>Nova versão disponível (<strong>Versão ${remoteVer}</strong>). Atualize a aba para usar as correções mais recentes.</span><button type="button" data-reload-app>Atualizar agora</button>`;
-        bar.querySelector('[data-reload-app]').onclick=()=>location.reload();
-        document.body.append(bar);
-      }
-    }catch{}finally{checking=false}
-  };
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});
-  setInterval(checkUpdate,60000);
-})();

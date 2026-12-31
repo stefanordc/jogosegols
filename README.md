@@ -164,3 +164,8 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 129
 - **Cadastro de clubes por colagem em fila (clube a clube)**: em **Cadastros > Clubes**, é possível colar uma ou várias linhas no formato `Clube	País	URL do escudo` (com ou sem cabeçalho). O sistema carrega a fila com barra de progresso, pré-preenche nome, país e escudo automaticamente (com pré-carregamento dos próximos escudos), avisa se o clube já estiver cadastrado e avança automaticamente clube a clube conforme cada registro é validado e salvo (ou pulado).
+
+### Versão 130
+- **Cadastro de elencos de vários clubes de uma só vez**: em **Cadastros > Jogadores**, a colagem agora aceita a coluna **Clube** no final de cada linha (depois da foto). Cada jogador da fila seleciona automaticamente o seu clube (o nome é casado com os clubes cadastrados, ignorando acentos e prefixos como "Club"). Se o clube não existir, a fila para naquele jogador avisando qual clube falta cadastrar.
+- Fotos placeholder do site de origem (`No_Photo_*.png`) são tratadas como "sem foto" e não impedem o salvamento automático.
+- **Removido o aviso "Nova versão disponível"**, que reaparecia constantemente por causa de um número de versão desatualizado no código.
