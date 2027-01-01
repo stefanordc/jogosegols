@@ -4938,6 +4938,38 @@ function openStadiumDialog(homeId,campId,onSaved,prefill={}){
   dialog.showModal();form.elements.namedItem('nome').focus();
 }
 
+function showRowContextMenu(x,y,items){
+  document.querySelector('.row-context-menu')?.remove();
+  const menu=document.createElement('div');
+  menu.className='row-context-menu';
+  menu.setAttribute('role','menu');
+  const close=()=>{
+    menu.remove();
+    document.removeEventListener('mousedown',onOutside,true);
+    document.removeEventListener('keydown',onKey,true);
+    window.removeEventListener('scroll',close,true);
+    window.removeEventListener('blur',close);
+  };
+  const onOutside=e=>{if(!menu.contains(e.target))close()};
+  const onKey=e=>{if(e.key==='Escape')close()};
+  for(const it of items){
+    const b=document.createElement('button');
+    b.type='button';
+    b.setAttribute('role','menuitem');
+    b.textContent=it.label;
+    b.onclick=()=>{close();it.onClick()};
+    menu.append(b);
+  }
+  document.body.append(menu);
+  const r=menu.getBoundingClientRect();
+  menu.style.left=Math.max(4,Math.min(x,window.innerWidth-r.width-4))+'px';
+  menu.style.top=Math.max(4,Math.min(y,window.innerHeight-r.height-4))+'px';
+  document.addEventListener('mousedown',onOutside,true);
+  document.addEventListener('keydown',onKey,true);
+  window.addEventListener('scroll',close,true);
+  window.addEventListener('blur',close);
+  menu.querySelector('button')?.focus();
+}
 function openPlayerDialog(defaultClubId,onSaved,prefill={}){
   if(busy||document.querySelector('#player-dialog'))return;
   const editPlayer=prefill?.editPlayer||null;
@@ -11806,6 +11838,44 @@ function renderGameForm(){
       syncLineupValidation();
     });
 
+    panelEl.addEventListener('contextmenu',e=>{
+      const row=e.target.closest('.lineup-row');
+      if(!row||!panelEl.contains(row))return;
+      let playerId='';
+      const si=starterRows.indexOf(row);
+      const bi=subRows.indexOf(row);
+      if(si>=0)playerId=lineup[side].starters[si]?.jogador_id||'';
+      else if(bi>=0)playerId=lineup[side].subs[bi]?.jogador_id||'';
+      else if(row===coachRowEl)playerId=lineup[side].coachId||'';
+      const pl=playerId?get('jogadores',playerId):null;
+      if(!pl)return;
+      e.preventDefault();
+      showRowContextMenu(e.clientX,e.clientY,[{label:`Editar jogador · ${pl.nome_popular}`,onClick:()=>{
+        openPlayerDialog(pl.clube_id||lineup[side].clubId,updated=>{
+          const refreshCombo=(combo,opts)=>{const o=opts.find(v=>v.id===updated.id);if(o)try{combo.choose(o,false)}catch{}};
+          starterRows.forEach((r,i)=>{
+            const slot=lineup[side].starters[i];
+            if(slot?.jogador_id!==updated.id)return;
+            refreshCombo(starterCombos[i],slotPlayerOptions('starter',i));
+            updateRowPlayerMeta(r,updated.id,slot.numero_camisa,{clickableShirt:true});
+          });
+          subRows.forEach((r,i)=>{
+            const slot=lineup[side].subs[i];
+            if(slot?.jogador_id!==updated.id)return;
+            refreshCombo(subCombos[i],slotPlayerOptions('sub',i));
+            updateRowPlayerMeta(r,updated.id,slot.numero_camisa,{clickableShirt:true});
+          });
+          if(lineup[side].coachId===updated.id&&coachCombo){
+            refreshCombo(coachCombo,sideCoachOptions());
+            updateRowPlayerMeta(coachRowEl,updated.id);
+          }
+          renderGoalsList();
+          syncLineupValidation();
+          notify(`Cadastro de "${updated.nome_popular}" atualizado com sucesso.`);
+        },{editPlayer:pl});
+      }}]);
+    });
+
     const assignSlot=(tipo,slotIndex,playerId,substituido=false,shirtOverride=null,minutosOverride=undefined)=>{
       const clubId=lineup[side].clubId;
       const resolvedShirt=playerId?(shirtOverride??get('jogadores',playerId)?.numero_camisa??null):null;
@@ -12175,7 +12245,14 @@ function renderGameForm(){
     updateHeader();
     renderGoalsList();
     if(lineup[side].clubId)ensureClubPlayerImages(lineup[side].clubId);
-    sideControllers[side]={setClub,setIgnoredState,renderGoalsList,syncLineupValidation,syncSubRows,assignSlot,applyParsedSide,applyPendingPastedGoals,focusFirstPendingGoal,focusFirstGoal};
+    const applyFormationOnly=fm=>{
+      const v=String(fm??'').trim();
+      if(!v)return '';
+      lineup[side].formation=v;
+      formationInput.value=v;
+      return v;
+    };
+    sideControllers[side]={applyFormationOnly,setClub,setIgnoredState,renderGoalsList,syncLineupValidation,syncSubRows,assignSlot,applyParsedSide,applyPendingPastedGoals,focusFirstPendingGoal,focusFirstGoal};
   }
 
   setupTeamPanel('casa');
@@ -12405,6 +12482,11 @@ function renderGameForm(){
     const gameDate=f.elements.namedItem('data').value;
     const rule=getChampionshipPhaseRule(campId,gameDate);
     phasesDatalist.innerHTML=(rule?.fases||[]).map(ph=>`<option value="${esc(ph)}">`).join('');
+  };
+  const applyManualFormation=(side,bucket)=>{
+    const clubId=side==='casa'?homeCombo.hidden.value:awayCombo.hidden.value;
+    if(!clubId||clubImportsLineup(clubId)||!sideRequiresLineup(campCombo?.hidden.value,clubId))return '';
+    return sideControllers[side].applyFormationOnly(bucket?.formation);
   };
   let tryApplyBatchSide=()=>{};
   let updateBatchLineupStatusSummary=()=>{};
@@ -12829,13 +12911,13 @@ function renderGameForm(){
     if(batchParsedSides.fora&&!awayCombo.hidden.value&&!ignoredSides.has('fora'))missingClubs.push(`Visitante ("${activeBatchItem.foraRaw||batchParsedSides.fora.clubName||'Fora'}")`);
     const ignoredNotes=[];
     if(manualSides.has('casa')){
-      ignoredNotes.push(`Mandante "${name('clubes',homeCombo.hidden.value)}" em escalação manual (não importada)`);
+      ignoredNotes.push(`Mandante "${name('clubes',homeCombo.hidden.value)}" em escalação manual (não importada${lineup.casa.formation?`; formação ${lineup.casa.formation} aplicada`:''})`);
     }else if(ignoredSides.has('casa')){
       const nm=(homeCombo.hidden.value?name('clubes',homeCombo.hidden.value):(homeCombo.input.value.trim()||activeBatchItem.casaRaw||batchParsedSides.casa?.clubName||'Mandante'));
       ignoredNotes.push(homeCombo.hidden.value?`Mandante "${nm}" sem elenco cadastrado — escalação ignorada`:`Mandante "${nm}" não cadastrado — escalação ignorada`);
     }
     if(manualSides.has('fora')){
-      ignoredNotes.push(`Visitante "${name('clubes',awayCombo.hidden.value)}" em escalação manual (não importada)`);
+      ignoredNotes.push(`Visitante "${name('clubes',awayCombo.hidden.value)}" em escalação manual (não importada${lineup.fora.formation?`; formação ${lineup.fora.formation} aplicada`:''})`);
     }else if(ignoredSides.has('fora')){
       const nm=(awayCombo.hidden.value?name('clubes',awayCombo.hidden.value):(awayCombo.input.value.trim()||activeBatchItem.foraRaw||batchParsedSides.fora?.clubName||'Visitante'));
       ignoredNotes.push(awayCombo.hidden.value?`Visitante "${nm}" sem elenco cadastrado — escalação ignorada`:`Visitante "${nm}" não cadastrado — escalação ignorada`);
@@ -12877,6 +12959,7 @@ function renderGameForm(){
     if(!isBatchMode||!batchParsedSides[side]||batchAppliedSides[side])return;
     const clubId=side==='casa'?homeCombo.hidden.value:awayCombo.hidden.value;
     if(!clubId||!sideRequiresLineup(campCombo?.hidden.value,clubId)||!clubImportsLineup(clubId)){
+      applyManualFormation(side,batchParsedSides[side]);
       batchAppliedSides[side]=true;
       updateBatchLineupStatusSummary();
       return;
@@ -13252,11 +13335,13 @@ function renderGameForm(){
     }
     if(homeCombo.hidden.value&&!clubImportsLineup(homeCombo.hidden.value)&&!ignoreSides.includes('casa')){
       ignoreSides.push('casa');
-      ignoredClubNotes.push(`Mandante "${name('clubes',homeCombo.hidden.value)}" configurado para escalação manual — preencha manualmente`);
+      const fm=applyManualFormation('casa',sides.casa);
+      ignoredClubNotes.push(`Mandante "${name('clubes',homeCombo.hidden.value)}" configurado para escalação manual — ${fm?`formação ${fm} aplicada; `:''}preencha o restante manualmente`);
     }
     if(awayCombo.hidden.value&&!clubImportsLineup(awayCombo.hidden.value)&&!ignoreSides.includes('fora')){
       ignoreSides.push('fora');
-      ignoredClubNotes.push(`Visitante "${name('clubes',awayCombo.hidden.value)}" configurado para escalação manual — preencha manualmente`);
+      const fm=applyManualFormation('fora',sides.fora);
+      ignoredClubNotes.push(`Visitante "${name('clubes',awayCombo.hidden.value)}" configurado para escalação manual — ${fm?`formação ${fm} aplicada; `:''}preencha o restante manualmente`);
     }
     pendingSinglePastedClubs={casa:'',fora:''};
     renderMissingClubLinksPanel();

@@ -649,3 +649,6 @@ tr.game-row-clickable:hover td{background:var(--surface2)}
 .app-update-banner button{padding:7px 14px;font-size:12.5px;white-space:nowrap}
 @media(max-width:720px){.gd-scoreboard{grid-template-columns:1fr;text-align:center;gap:10px}.gd-score-team.is-home,.gd-score-team.is-away{justify-content:center;text-align:center}.gd-score-box{justify-self:center}.gd-goals-panel,.gd-lineups-grid{grid-template-columns:1fr}}
 @media(max-width:600px){.overdue-item{flex-direction:column;align-items:stretch}.overdue-item-actions{justify-content:flex-end}.batch-save-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.row-context-menu{position:fixed;z-index:1000;min-width:200px;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:0 10px 25px #0006;padding:4px;display:grid}
+.row-context-menu button{background:transparent;color:var(--text);text-align:left;font-weight:550;padding:9px 12px;border-radius:6px}
+.row-context-menu button:hover,.row-context-menu button:focus{background:var(--surface2);outline:none}
