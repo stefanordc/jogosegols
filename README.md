@@ -207,3 +207,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 ### Versão 141
 - **Jogos realizados**: o filtro de rodada agora abre em **Todas** (sem seleção automática da última rodada) e o filtro de **Público** foi removido.
 - **Editar rodada em massa**: selecione vários jogos e use **Editar rodada** na barra de ações para aplicar uma nova rodada a todos de uma vez. O sistema bloqueia a alteração se algum clube já tiver jogo na rodada de destino no mesmo campeonato/temporada.
+
+### Versão 142
+- **Colar lista de clubes**: clubes já cadastrados (mesmo nome e país, ou vinculados antes) são ignorados automaticamente. Quando o nome é parecido com um clube existente (ex.: "Vasco" × "Vasco da Gama"), o sistema pergunta se deve **vincular** ao existente (e ignorar) ou cadastrar como novo.

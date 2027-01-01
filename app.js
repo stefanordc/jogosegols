@@ -871,6 +871,28 @@ function findExistingClubByNameAndCountry(nome,pais){
   const pk=normalizeText(pais);
   return (data.clubes||[]).find(c=>normalizePlayerKey(c.nome)===nk&&(!pk||normalizeText(c.pais)===pk))||null;
 }
+function classifyClubPasteItem(item){
+  const nk=normalizePlayerKey(item.nome);
+  if(!nk)return null;
+  const pk=normalizeText(item.pais);
+  const list=data.clubes||[];
+  const samePais=c=>!pk||normalizeText(c.pais)===pk;
+  const aliasId=readClubAliases()[nk];
+  const aliased=aliasId?list.find(c=>c.id===aliasId):null;
+  if(aliased)return {kind:'exact',club:aliased};
+  const exact=list.find(c=>normalizePlayerKey(c.nome)===nk&&samePais(c));
+  if(exact)return {kind:'exact',club:exact};
+  const strip=v=>v.replace(/^(club|cf|fc|ca|cd|cp|sc|ec)\s+/,'').replace(/\s+(fc|sc|ec|cf)$/,'').trim();
+  const sk=strip(nk);
+  const near=list.find(c=>{
+    if(!samePais(c))return false;
+    const ck=normalizePlayerKey(c.nome),cs=strip(ck);
+    if(cs===sk)return true;
+    const [a,b]=ck.length<nk.length?[ck,nk]:[nk,ck];
+    return a.length>=4&&(` ${b} `).includes(` ${a} `);
+  });
+  return near?{kind:'doubt',club:near}:null;
+}
 function renderClubBatchProgress(container,q,{onJump,onPrev,onSkip,onClear}){
   if(!container)return;
   if(!q?.items?.length){container.hidden=true;container.innerHTML='';return}
@@ -6456,8 +6478,20 @@ function cadastros(){
         return;
       }
       const qRef=clubQueue;
-      const item=qRef.items[qRef.index];
+      let item=qRef.items[qRef.index];
       if(!item)return;
+      if(item.doubt&&!item.doubtAsked){
+        item.doubtAsked=true;
+        const linkIt=confirm(`Na dúvida: "${item.nome}" parece ser o clube já cadastrado "${item.doubt.nome}" (${item.doubt.pais}).\n\nOK = vincular ao clube existente e ignorar\nCancelar = cadastrar como um clube novo`);
+        if(linkIt){
+          saveClubAlias(item.nome,item.doubt.id).catch(()=>{});
+          item.status='saved';item.duplicate=true;
+          const nx=findNextUnsavedIndex(qRef,qRef.index);
+          if(nx===-1||qRef.items[nx].status==='saved'){finishClubQueueAfterAuto(qRef);return}
+          qRef.index=nx;
+          return loadCurrentClubQueueItem(prefix);
+        }
+      }
       const currentNum=qRef.index+1;
       const totalNum=qRef.items.length;
       renderClubBatchProgress(clubProgressEl,qRef,{
@@ -6555,17 +6589,37 @@ function cadastros(){
       }
     };
 
+    const finishClubQueueAfterAuto=qRef=>{
+      const dups=qRef.items.filter(it=>it.duplicate).length;
+      const savedNew=qRef.items.filter(it=>it.status==='saved'&&!it.duplicate).length;
+      clubQueue=null;
+      clubQueueSavedPrefix='';
+      nomeInput.value='';
+      if(!pins.clubes)paisInput.value='';
+      entityPasteCtrl.clear();
+      renderClubBatchProgress(clubProgressEl,null,{});
+      notify(`Lista concluída: ${savedNew} ${savedNew===1?'clube novo salvo':'clubes novos salvos'} · ${dups} já ${dups===1?'cadastrado ignorado':'cadastrados ignorados'}.`);
+    };
     const startClubQueueFromRaw=raw=>{
       const items=parseClubBulkPaste(raw);
       if(!items.length){
         notify('Cole linhas no formato: Clube [Tab] País [Tab] URL do escudo.',true);
         return;
       }
+      let ignored=0;
+      for(const it of items){
+        const c=classifyClubPasteItem(it);
+        if(c?.kind==='exact'){it.status='saved';it.duplicate=true;ignored++}
+        else if(c?.kind==='doubt')it.doubt=c.club;
+      }
       clubQueue={items,index:0};
       clubQueueSavedPrefix='';
       clubPasteInput.value='';
-      prefetchClubQueueLogos(clubQueue,0,6);
-      loadCurrentClubQueueItem(`${items.length} ${items.length===1?'clube carregado':'clubes carregados'}. `);
+      const first=items.findIndex(it=>it.status!=='saved');
+      if(first===-1){finishClubQueueAfterAuto(clubQueue);return}
+      clubQueue.index=first;
+      prefetchClubQueueLogos(clubQueue,first,6);
+      loadCurrentClubQueueItem(`${items.length} ${items.length===1?'clube carregado':'clubes carregados'}${ignored?` (${ignored} já ${ignored===1?'cadastrado ignorado':'cadastrados ignorados'})`:''}. `);
     };
 
     clubPasteBtn?.addEventListener('click',()=>startClubQueueFromRaw(clubPasteInput.value));
