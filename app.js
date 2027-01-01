@@ -1224,7 +1224,7 @@ function bindQuickPlayerPaste(form,{multi=false,isPosPinned=()=>false,getPinnedP
       if(!canAutoSaveItem)return false;
       if(queueRef&&(playerQueue!==queueRef||playerQueue.items[playerQueue.index]!==item))return false;
       const ev=evaluateItem({hasPhoto:Boolean(photoValue),photoFailed:false});
-      if(ev.reasons.length>0)return false;
+      if(ev.reasons.some(r=>r!=='no_photo'&&r!=='photo_failed'))return false;
       const payload={
         nome_popular:values.nome_popular.trim(),
         nome_completo:values.nome_completo.trim()||null,
@@ -1358,6 +1358,7 @@ function bindQuickPlayerPaste(form,{multi=false,isPosPinned=()=>false,getPinnedP
           if(tryAutoSave(loaded))return;
           await stopForReview({hasPhoto:true,photoFailed:false,extraNote:' Foto vinculada carregada.'});
         }else{
+          if(tryAutoSave(null))return;
           onFailedPhoto(item.photoUrl,retryPhoto);
           await stopForReview({hasPhoto:false,photoFailed:true});
         }
@@ -1382,6 +1383,7 @@ function bindQuickPlayerPaste(form,{multi=false,isPosPinned=()=>false,getPinnedP
     }
 
     onClearImage();
+    if(tryAutoSave(null))return;
     const photoFailed=Boolean(hasLinkedPhoto&&item.photoData===null);
     if(photoFailed){
       onFailedPhoto(item.photoUrl,retryPhoto);

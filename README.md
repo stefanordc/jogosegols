@@ -183,3 +183,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 134
 - **Correção urgente**: a versão 133 declarava `readClubAliases` duas vezes e impedia o site de abrir. O vínculo de clube da colagem agora reaproveita o sistema de vínculos já existente (salvo no Supabase, valendo também em outros computadores).
+
+### Versão 135
+- **Fila de jogadores salva sem foto**: jogador sem foto (ou com foto que não pôde ser baixada) não interrompe mais a fila; é salvo automaticamente sem imagem, desde que o restante dos dados esteja válido. A fila só para por outros problemas (clube, posição, nome em outro alfabeto, duplicidade etc.).
