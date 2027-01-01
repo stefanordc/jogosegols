@@ -173,3 +173,7 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 ### Versão 131
 - **Colagem de elencos ignora jogadores já cadastrados**: ao processar uma lista, quem já existe (mesmo nome completo e data de nascimento) é pulado automaticamente, sem erro, e a fila segue para o próximo. Ao final, o resumo informa quantos foram ignorados.
 - **Jogador que já existe em outro clube (transferência)**: o cadastro permanece **único** (um só registro, assim gols e estatísticas somam todos os clubes). O resumo lista esses casos (ex.: `Walter Clar (Chapecoense → Atlante)`). Para usá-lo em jogos do novo clube, basta inseri-lo na escalação e usar **Mover p/ clube**, que atualiza o clube atual dele; o histórico por jogo é mantido.
+
+### Versão 132
+- **Fila de jogadores continua em segundo plano**: enquanto a fila de colagem está ativa, a página mantém um bloqueio (Web Lock) que impede o navegador de congelar a aba, um relógio em Web Worker (que não sofre throttling em aba oculta) e um vigia que retoma o item atual se o processamento travar por mais de 30 s. O bloqueio de tela (Wake Lock) é solicitado enquanto a aba está visível. Tudo é liberado quando a fila termina.
+- Dica: no Chrome, em *Configurações > Desempenho*, adicione o site em "Manter estes sites sempre ativos" para que o Economizador de memória não descarte a aba.

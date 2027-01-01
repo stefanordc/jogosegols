@@ -1071,6 +1071,55 @@ function batchFinishMessage(q){
   }
   return msg+'.';
 }
+let queueKeepAlive=null;
+function startQueueKeepAlive(){
+  if(queueKeepAlive)return;
+  const ka={releaseLock:null,wake:null,worker:null,workerUrl:''};
+  queueKeepAlive=ka;
+  try{
+    if(navigator.locks?.request){
+      navigator.locks.request('jg-player-queue-keepalive',()=>new Promise(resolve=>{ka.releaseLock=resolve})).catch(()=>{});
+    }
+  }catch{}
+  const acquireWake=()=>{
+    if(queueKeepAlive!==ka||ka.wake||document.hidden||!navigator.wakeLock?.request)return;
+    navigator.wakeLock.request('screen').then(w=>{
+      if(queueKeepAlive!==ka){w.release().catch(()=>{});return}
+      ka.wake=w;
+      w.addEventListener('release',()=>{if(ka.wake===w)ka.wake=null});
+    }).catch(()=>{});
+  };
+  ka.onVisible=()=>{if(!document.hidden){acquireWake();queueWatchdogTick()}};
+  document.addEventListener('visibilitychange',ka.onVisible);
+  acquireWake();
+  try{
+    ka.workerUrl=URL.createObjectURL(new Blob(['setInterval(()=>postMessage(1),3000)'],{type:'text/javascript'}));
+    ka.worker=new Worker(ka.workerUrl);
+    ka.worker.onmessage=queueWatchdogTick;
+  }catch{
+    ka.fallbackTimer=setInterval(queueWatchdogTick,3000);
+  }
+}
+function stopQueueKeepAlive(){
+  const ka=queueKeepAlive;
+  if(!ka)return;
+  queueKeepAlive=null;
+  try{ka.releaseLock?.()}catch{}
+  try{ka.wake?.release()}catch{}
+  try{ka.worker?.terminate()}catch{}
+  if(ka.workerUrl)URL.revokeObjectURL(ka.workerUrl);
+  if(ka.fallbackTimer)clearInterval(ka.fallbackTimer);
+  document.removeEventListener('visibilitychange',ka.onVisible);
+}
+function queueWatchdogTick(){
+  const q=playerQueue;
+  if(!q?.items?.length||!q.items.some(it=>it.status!=='saved')){stopQueueKeepAlive();return}
+  if(!q.working||Date.now()-(q.activityAt||0)<30000)return;
+  q.activityAt=Date.now();
+  const it=q.items[q.index];
+  if(it&&it.photoData===undefined)it.photoPromise=null;
+  activePlayersView?.retryCurrent?.();
+}
 const PLACEHOLDER_PHOTO_RE=/no_photo_\d+\./i;
 function bindQuickPlayerPaste(form,{multi=false,isPosPinned=()=>false,getPinnedPos=()=>'',message=notify,onClearImage=()=>{},onSetImage=()=>{},onLoadingImage=()=>{},onFailedPhoto=()=>{},hasImage=()=>false,onAutoSave=null,onSetClub=null}={}){
   const pasteInput=form.querySelector('[data-quick-paste]');
@@ -1105,6 +1154,7 @@ function bindQuickPlayerPaste(form,{multi=false,isPosPinned=()=>false,getPinnedP
     const gen=++applyGen;
     const curPhotoGen=++photoGen;
     const queueRef=multi?playerQueue:null;
+    if(queueRef){queueRef.working=true;queueRef.activityAt=Date.now()}
     const {values,missing,rawPosicao}=parsed;
     if(multi&&item?.clubName&&typeof onSetClub==='function')onSetClub(item.clubId||'');
     const missingSet=new Set(missing);
@@ -1169,6 +1219,7 @@ function bindQuickPlayerPaste(form,{multi=false,isPosPinned=()=>false,getPinnedP
         imagem:photoValue
       };
       if(playerQueue){
+        playerQueue.working=false;
         playerQueue.autoSavedTotal=(playerQueue.autoSavedTotal||0)+1;
         playerQueue.autoSavedRun=(playerQueue.autoSavedRun||0)+1;
       }
@@ -1245,7 +1296,7 @@ function bindQuickPlayerPaste(form,{multi=false,isPosPinned=()=>false,getPinnedP
 
     const stopForReview=async({hasPhoto,photoFailed=false,photoLoading=false,extraNote=''})=>{
       reviewAutoRun=playerQueue?.autoSavedRun||0;
-      if(playerQueue)playerQueue.autoSavedRun=0;
+      if(playerQueue){playerQueue.autoSavedRun=0;playerQueue.working=false}
       const ev=renderReviewStatus({hasPhoto,photoFailed,photoLoading,extraNote});
       form._waitPosToPhoto=ev.needsPosition&&!ev.dup;
       const {targetFocus,selectText}=focusForReview(ev,hasPhoto);
@@ -1444,6 +1495,7 @@ function bindQuickPlayerPaste(form,{multi=false,isPosPinned=()=>false,getPinnedP
       if(!multiClub&&isBulk&&currentClubId)storeLastBulkPlayerPaste({clubId:currentClubId,signature});
       pasteInput.value='';
       onClearImage();
+      startQueueKeepAlive();
       loadCurrentQueueItem({photoSummary,autoSave:true});
       return;
     }
@@ -6152,6 +6204,9 @@ function cadastros(){
         }
       },
       syncProgress:()=>{if(page==='cadastros'&&reg==='jogadores'&&!edit&&form.isConnected)quickPaste?.syncProgress()},
+      retryCurrent:()=>{
+        if(form.isConnected&&playerQueue?.items?.length)quickPaste?.loadCurrentQueueItem({autoSave:true});
+      },
       loadNextInPlace:(prefix,{auto=false}={})=>{
         if(!form.isConnected)return;
         pasteCtrl.clear();
