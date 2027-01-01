@@ -177,3 +177,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 ### Versão 132
 - **Fila de jogadores continua em segundo plano**: enquanto a fila de colagem está ativa, a página mantém um bloqueio (Web Lock) que impede o navegador de congelar a aba, um relógio em Web Worker (que não sofre throttling em aba oculta) e um vigia que retoma o item atual se o processamento travar por mais de 30 s. O bloqueio de tela (Wake Lock) é solicitado enquanto a aba está visível. Tudo é liberado quando a fila termina.
 - Dica: no Chrome, em *Configurações > Desempenho*, adicione o site em "Manter estes sites sempre ativos" para que o Economizador de memória não descarte a aba.
+
+### Versão 133
+- **Vínculo de clube na colagem de elencos**: quando o nome do clube colado (ex.: "Atlético San Luis") não é reconhecido, a fila para e pede para selecionar no campo **Clube** o clube correspondente. O vínculo é aplicado aos demais jogadores do mesmo clube na fila, a fila retoma o salvamento automático e o vínculo fica guardado neste navegador para as próximas colagens.

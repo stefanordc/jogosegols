@@ -1037,9 +1037,36 @@ async function copyText(text){
     return ok;
   }catch{return false}
 }
+function clubAliasStorageKey(){return 'jg-club-aliases:'+(user?.id||'anon')}
+function readClubAliases(){
+  try{const raw=JSON.parse(localStorage.getItem(clubAliasStorageKey())||'{}');return raw&&typeof raw==='object'?raw:{}}catch{return {}}
+}
+function storeClubAlias(nameRaw,clubId){
+  const k=normalizePlayerKey(nameRaw);
+  if(!k||!clubId)return;
+  try{localStorage.setItem(clubAliasStorageKey(),JSON.stringify({...readClubAliases(),[k]:clubId}))}catch{}
+}
+function linkPendingQueueClub(clubId){
+  const q=playerQueue;
+  const it=q?.items?.[q.index];
+  if(!clubId||!it?.clubName||it.clubId)return false;
+  const club=(data.clubes||[]).find(c=>c.id===clubId);
+  if(!club)return false;
+  storeClubAlias(it.clubName,clubId);
+  const k=normalizePlayerKey(it.clubName);
+  let n=0;
+  for(const x of q.items){
+    if(x.clubName&&!x.clubId&&normalizePlayerKey(x.clubName)===k){x.clubId=clubId;n++}
+  }
+  notify(`Clube "${it.clubName}" vinculado a "${club.nome}" (${n} ${n===1?'jogador':'jogadores'} da fila). As próximas colagens reconhecem esse clube automaticamente.`);
+  return true;
+}
 function resolveClubByName(nameRaw){
   const k=normalizePlayerKey(nameRaw);
   if(!k)return null;
+  const aliasId=readClubAliases()[k];
+  const aliased=aliasId?(data.clubes||[]).find(c=>c.id===aliasId):null;
+  if(aliased)return aliased;
   const strip=v=>v.replace(/^(club|cf|fc|ca|cd|cp)\s+/,'').trim();
   const list=data.clubes||[];
   return list.find(c=>normalizePlayerKey(c.nome)===k)||list.find(c=>strip(normalizePlayerKey(c.nome))===strip(k))||null;
@@ -1232,7 +1259,7 @@ function bindQuickPlayerPaste(form,{multi=false,isPosPinned=()=>false,getPinnedP
     const photoNote=photoSummary?` (${photoSummary})`:'';
     const queueLabel=queueInfo?`Jogador ${queueInfo.current} de ${queueInfo.total}`:'';
     const reasonText=code=>{
-      if(code==='no_club')return item?.clubName&&!item.clubId?`clube "${item.clubName}" não encontrado no cadastro (cadastre o clube ou selecione outro)`:'selecione (ou fixe) o clube';
+      if(code==='no_club')return item?.clubName&&!item.clubId?`clube "${item.clubName}" não identificado — selecione no campo Clube o clube correspondente para vincular (vale para os demais jogadores da fila e para as próximas colagens)`:'selecione (ou fixe) o clube';
       if(code==='no_name')return 'preencha o nome popular';
       if(code==='no_position')return rawPosicao?`posição "${rawPosicao}" não reconhecida`:'sem posição';
       if(code==='foreign_name')return foreignFullName?'nome completo em outro idioma/alfabeto':'nome popular em outro idioma/alfabeto';
@@ -5783,7 +5810,7 @@ function cadastros(){
         pasteCtrl.set(image);
       });
     }
-    const clubCombo=bindCombo(p,'clube_id',()=>options('clubes'),()=>{},false,{includeAll:false,autoSelectOnBlur:true});
+    const clubCombo=bindCombo(p,'clube_id',()=>options('clubes'),id=>{if(linkPendingQueueClub(id))quickPaste?.loadCurrentQueueItem({prefix:'Clube vinculado. ',autoSave:true})},false,{includeAll:false,autoSelectOnBlur:true});
     quickPaste=bindQuickPlayerPaste(form,{multi:!edit,isPosPinned:()=>Boolean(canPinPlayer&&pins.jogadores_posicao),getPinnedPos:()=>canPinPlayer?(pins.jogadores_posicao||''):'',onClearImage:()=>pasteCtrl.clear(),onSetImage:v=>pasteCtrl.set(v),onLoadingImage:f=>pasteCtrl.setLoading(f),onFailedPhoto:(u,retry)=>pasteCtrl.setFailed(u,retry),hasImage:()=>Boolean(image),onAutoSave:payload=>saveNewPlayerInstant(payload,{auto:true}),onSetClub:id=>{const c=clubs.find(v=>v.id===id);if(c)clubCombo.choose(c,false);else clubCombo.clear(false)}});
     if(canPinPlayer){
       const clubBtn=p.querySelector('[data-pin="clube_id"]');
