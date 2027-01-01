@@ -1056,6 +1056,21 @@ function extractClubFromPasteLine(raw){
   }
   return {line,clubName:''};
 }
+function batchFinishMessage(q){
+  const total=q.items.length;
+  const dups=q.items.filter(it=>it.duplicate).length;
+  const saved=total-dups;
+  const auto=q.autoSavedTotal||0;
+  let msg=`Lote concluído! ${saved} ${saved===1?'jogador salvo':'jogadores salvos'}`;
+  if(auto&&auto<saved)msg+=` (${auto} automaticamente)`;
+  else if(auto&&auto===saved&&saved>0)msg+=' automaticamente';
+  if(dups)msg+=` · ${dups} já ${dups===1?'cadastrado ignorado':'cadastrados ignorados'}`;
+  const tr=q.transfers||[];
+  if(tr.length){
+    msg+=` · ${tr.length} ${tr.length===1?'jogador já existia em outro clube (mantido o cadastro único; a transferência é feita na escalação do jogo)':'jogadores já existiam em outro clube (mantido o cadastro único; a transferência é feita na escalação do jogo)'}: ${tr.slice(0,8).join('; ')}${tr.length>8?`; e mais ${tr.length-8}`:''}`;
+  }
+  return msg+'.';
+}
 const PLACEHOLDER_PHOTO_RE=/no_photo_\d+\./i;
 function bindQuickPlayerPaste(form,{multi=false,isPosPinned=()=>false,getPinnedPos=()=>'',message=notify,onClearImage=()=>{},onSetImage=()=>{},onLoadingImage=()=>{},onFailedPhoto=()=>{},hasImage=()=>false,onAutoSave=null,onSetClub=null}={}){
   const pasteInput=form.querySelector('[data-quick-paste]');
@@ -1361,8 +1376,36 @@ function bindQuickPlayerPaste(form,{multi=false,isPosPinned=()=>false,getPinnedP
       }
     });
   };
+  const skipRegisteredDuplicates=()=>{
+    const q=playerQueue;
+    while(q.items[q.index]?.status==='pending'){
+      const it=q.items[q.index];
+      const v=it.parsed.values;
+      const dup=findDuplicatePlayerInClub({nome_completo:v.nome_completo,data_nascimento:v.data_nascimento});
+      if(!dup)return false;
+      it.status='saved';
+      it.duplicate=true;
+      const target=it.clubId||form.elements.namedItem('clube_id')?.value||'';
+      if(target&&dup.clube_id&&dup.clube_id!==target){
+        (q.transfers||(q.transfers=[])).push(`${v.nome_popular||v.nome_completo} (${name('clubes',dup.clube_id)} → ${name('clubes',target)})`);
+      }
+      const next=findNextUnsavedIndex(q,q.index);
+      if(next===-1||next===q.index){
+        const msg=batchFinishMessage(q);
+        playerQueue=null;
+        cancelAutoPhoto();
+        onClearImage();
+        if(activePlayersView?.finishBatchInPlace)activePlayersView.finishBatchInPlace(q.items.length,0,msg);
+        else{syncProgress();message(msg)}
+        return true;
+      }
+      q.index=next;
+    }
+    return false;
+  };
   const loadCurrentQueueItem=({prefix='',photoSummary='',autoSave=true}={})=>{
     if(!multi||!playerQueue?.items?.length){syncProgress();return}
+    if(autoSave&&skipRegisteredDuplicates())return;
     const item=playerQueue.items[playerQueue.index];
     if(!item){playerQueue=null;syncProgress();return}
     syncProgress();
@@ -1596,14 +1639,14 @@ function saveNewPlayerInstant(payload,{auto=false}={}){
     }
     const totalDone=queueRef.items.length;
     const autoDone=queueRef.autoSavedTotal||0;
+    const finishMsg=batchFinishMessage(queueRef);
     playerQueue=null;
     if(activePlayersView?.finishBatchInPlace){
-      activePlayersView.finishBatchInPlace(totalDone,autoDone);
+      activePlayersView.finishBatchInPlace(totalDone,autoDone,finishMsg);
       return;
     }
     render();
-    const autoSummary=autoDone===totalDone?' automaticamente':autoDone>0?` (${autoDone} automaticamente)`:'';
-    notify(`Lote concluído! Todos os ${totalDone} ${totalDone===1?'jogador foi salvo':'jogadores foram salvos'}${autoSummary}.`);
+    notify(finishMsg);
     (content.querySelector('form [data-quick-paste]')||content.querySelector('form input[name="nome_popular"]'))?.focus();
     return;
   }
@@ -6119,12 +6162,12 @@ function cadastros(){
           quickPaste?.loadCurrentQueueItem({prefix,autoSave:true});
         }
       },
-      finishBatchInPlace:(totalDone,autoDone=0)=>{
+      finishBatchInPlace:(totalDone,autoDone=0,customMsg='')=>{
         if(!form.isConnected)return;
         clearPlayerFormFields();
         quickPaste?.syncProgress();
         const autoSummary=autoDone===totalDone?' automaticamente':autoDone>0?` (${autoDone} automaticamente)`:'';
-        notify(`Lote concluído! Todos os ${totalDone} ${totalDone===1?'jogador foi salvo':'jogadores foram salvos'}${autoSummary}.`);
+        notify(customMsg||`Lote concluído! Todos os ${totalDone} ${totalDone===1?'jogador foi salvo':'jogadores foram salvos'}${autoSummary}.`);
         (form.querySelector('[data-quick-paste]')||form.elements.namedItem('nome_popular'))?.focus();
       },
       resetFormInPlace:()=>{

@@ -169,3 +169,7 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 - **Cadastro de elencos de vários clubes de uma só vez**: em **Cadastros > Jogadores**, a colagem agora aceita a coluna **Clube** no final de cada linha (depois da foto). Cada jogador da fila seleciona automaticamente o seu clube (o nome é casado com os clubes cadastrados, ignorando acentos e prefixos como "Club"). Se o clube não existir, a fila para naquele jogador avisando qual clube falta cadastrar.
 - Fotos placeholder do site de origem (`No_Photo_*.png`) são tratadas como "sem foto" e não impedem o salvamento automático.
 - **Removido o aviso "Nova versão disponível"**, que reaparecia constantemente por causa de um número de versão desatualizado no código.
+
+### Versão 131
+- **Colagem de elencos ignora jogadores já cadastrados**: ao processar uma lista, quem já existe (mesmo nome completo e data de nascimento) é pulado automaticamente, sem erro, e a fila segue para o próximo. Ao final, o resumo informa quantos foram ignorados.
+- **Jogador que já existe em outro clube (transferência)**: o cadastro permanece **único** (um só registro, assim gols e estatísticas somam todos os clubes). O resumo lista esses casos (ex.: `Walter Clar (Chapecoense → Atlante)`). Para usá-lo em jogos do novo clube, basta inseri-lo na escalação e usar **Mover p/ clube**, que atualiza o clube atual dele; o histórico por jogo é mantido.
