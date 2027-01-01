@@ -13138,6 +13138,8 @@ function renderGameForm(){
     const initialSkipPaste=[...initialIgnored];
     if(homeCombo.hidden.value&&!clubImportsLineup(homeCombo.hidden.value)&&!initialSkipPaste.includes('casa'))initialSkipPaste.push('casa');
     if(awayCombo.hidden.value&&!clubImportsLineup(awayCombo.hidden.value)&&!initialSkipPaste.includes('fora'))initialSkipPaste.push('fora');
+    applyManualFormation('casa',batchParsedSides.casa);
+    applyManualFormation('fora',batchParsedSides.fora);
     const batchIntegrity=validatePastedLineupIntegrity(activeBatchItem.parsed,{casa:'',fora:''},{ignoreSides:initialSkipPaste});
     if(batchIntegrity.errors.length){
       setLineupStatus(`Atenção na escalação colada: ${batchIntegrity.errors.join(' ')}`,true);

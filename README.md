@@ -190,3 +190,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 ### Versão 136
 - **Escalação manual traz a formação tática**: para clubes configurados com escalação manual (sem importação automática), a formação tática da escalação colada (ex.: 4-3-3) agora é preenchida automaticamente, tanto ao colar um jogo único quanto em lotes. O restante (titulares, reservas, técnico e gols) continua manual.
 - **Editar jogador direto da escalação**: clique com o botão direito em um titular, reserva ou técnico escalado e escolha **Editar jogador** para abrir o pop-up com os mesmos campos do cadastro. Ao salvar, a escalação é atualizada.
+
+### Versão 137
+- **Correção**: a formação tática da escalação colada agora também é preenchida ao processar **vários jogos em lote** quando o clube está em escalação manual (na versão 136 só funcionava para jogo único).
