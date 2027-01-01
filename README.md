@@ -180,3 +180,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 133
 - **Vínculo de clube na colagem de elencos**: quando o nome do clube colado (ex.: "Atlético San Luis") não é reconhecido, a fila para e pede para selecionar no campo **Clube** o clube correspondente. O vínculo é aplicado aos demais jogadores do mesmo clube na fila, a fila retoma o salvamento automático e o vínculo fica guardado neste navegador para as próximas colagens.
+
+### Versão 134
+- **Correção urgente**: a versão 133 declarava `readClubAliases` duas vezes e impedia o site de abrir. O vínculo de clube da colagem agora reaproveita o sistema de vínculos já existente (salvo no Supabase, valendo também em outros computadores).

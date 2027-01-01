@@ -1037,22 +1037,13 @@ async function copyText(text){
     return ok;
   }catch{return false}
 }
-function clubAliasStorageKey(){return 'jg-club-aliases:'+(user?.id||'anon')}
-function readClubAliases(){
-  try{const raw=JSON.parse(localStorage.getItem(clubAliasStorageKey())||'{}');return raw&&typeof raw==='object'?raw:{}}catch{return {}}
-}
-function storeClubAlias(nameRaw,clubId){
-  const k=normalizePlayerKey(nameRaw);
-  if(!k||!clubId)return;
-  try{localStorage.setItem(clubAliasStorageKey(),JSON.stringify({...readClubAliases(),[k]:clubId}))}catch{}
-}
 function linkPendingQueueClub(clubId){
   const q=playerQueue;
   const it=q?.items?.[q.index];
   if(!clubId||!it?.clubName||it.clubId)return false;
   const club=(data.clubes||[]).find(c=>c.id===clubId);
   if(!club)return false;
-  storeClubAlias(it.clubName,clubId);
+  saveClubAlias(it.clubName,clubId).catch(()=>{});
   const k=normalizePlayerKey(it.clubName);
   let n=0;
   for(const x of q.items){
