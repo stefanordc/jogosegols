@@ -11264,6 +11264,18 @@ function renderGameForm(){
     saveBlockHintEl.hidden=false;
     saveBlockHintEl.textContent=`Resolva ${n===1?'1 jogador não identificado':`${n} jogadores não identificados`} para liberar o salvamento.`;
   };
+  lineupMissingEl.addEventListener('contextmenu',e=>{
+    const item=e.target.closest('[data-missing-id]');
+    if(!item)return;
+    const regBtn=item.querySelector('[data-register-missing]');
+    const linkBtn=item.querySelector('[data-link-missing]');
+    const menuItems=[];
+    if(regBtn)menuItems.push({label:'Cadastrar jogador',onClick:()=>regBtn.click()});
+    if(linkBtn)menuItems.push({label:'Vincular jogador já cadastrado',onClick:()=>linkBtn.click()});
+    if(!menuItems.length)return;
+    e.preventDefault();
+    showRowContextMenu(e.clientX,e.clientY,menuItems);
+  });
   const tryResolveMissingWithNewPlayer=(side,row)=>{
     const candidates=unidentifiedLineupEntries.filter(e=>e.side===side&&e.clubId===row.clube_id);
     if(!candidates.length)return false;
@@ -11848,7 +11860,39 @@ function renderGameForm(){
       else if(bi>=0)playerId=lineup[side].subs[bi]?.jogador_id||'';
       else if(row===coachRowEl)playerId=lineup[side].coachId||'';
       const pl=playerId?get('jogadores',playerId):null;
-      if(!pl)return;
+      if(!pl){
+        const kind=si>=0?'titular':bi>=0?'reserva':row===coachRowEl?'tecnico':'';
+        if(!kind)return;
+        e.preventDefault();
+        showRowContextMenu(e.clientX,e.clientY,[{label:kind==='tecnico'?'Cadastrar técnico':'Cadastrar jogador',onClick:()=>{
+          const clubId=lineup[side].clubId;
+          if(!clubId){notify(`Selecione o ${sideLabel.toLowerCase()} antes de cadastrar o jogador.`,true);return}
+          openPlayerDialog(clubId,newRow=>{
+            if(newRow.clube_id!==clubId){
+              notify(`"${newRow.nome_popular}" foi cadastrado em outro clube e não foi inserido nesta escalação.`,true);
+              return;
+            }
+            if((kind==='tecnico')!==(newRow.posicao==='Técnico')){
+              notify(`"${newRow.nome_popular}" não corresponde à função deste campo e não foi inserido.`,true);
+              return;
+            }
+            if(kind==='tecnico'){
+              const opt=coachOptions(clubId).find(c=>c.id===newRow.id);
+              if(opt){
+                lineup[side].coachId=newRow.id;
+                coachCombo.choose(opt,false);
+                updateRowPlayerMeta(coachRowEl,newRow.id);
+                updateBadges();
+              }
+            }else{
+              assignSlot(kind,kind==='titular'?si:bi,newRow.id);
+            }
+            syncLineupValidation();
+            notify(`${newRow.nome_popular} cadastrado e inserido na escalação.`);
+          },{posicao:kind==='tecnico'?'Técnico':''});
+        }}]);
+        return;
+      }
       e.preventDefault();
       showRowContextMenu(e.clientX,e.clientY,[{label:`Editar jogador · ${pl.nome_popular}`,onClick:()=>{
         openPlayerDialog(pl.clube_id||lineup[side].clubId,updated=>{

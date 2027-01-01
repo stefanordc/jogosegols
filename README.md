@@ -193,3 +193,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 137
 - **Correção**: a formação tática da escalação colada agora também é preenchida ao processar **vários jogos em lote** quando o clube está em escalação manual (na versão 136 só funcionava para jogo único).
+
+### Versão 138
+- **Cadastrar jogador pelo botão direito**: na escalação, clique com o botão direito em uma linha vazia (titular, reserva ou técnico) e escolha **Cadastrar jogador** para abrir o pop-up de cadastro de sempre (colar dados ou digitar); ao salvar, o jogador já entra naquela posição. Nos avisos de **jogadores não identificados**, o botão direito oferece **Cadastrar jogador** (com os dados colados já preenchidos) e **Vincular jogador já cadastrado**.
