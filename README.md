@@ -196,3 +196,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 138
 - **Cadastrar jogador pelo botão direito**: na escalação, clique com o botão direito em uma linha vazia (titular, reserva ou técnico) e escolha **Cadastrar jogador** para abrir o pop-up de cadastro de sempre (colar dados ou digitar); ao salvar, o jogador já entra naquela posição. Nos avisos de **jogadores não identificados**, o botão direito oferece **Cadastrar jogador** (com os dados colados já preenchidos) e **Vincular jogador já cadastrado**.
+
+### Versão 139
+- **Técnico em mais de um clube**: ao colar uma escalação, o técnico cadastrado em outro clube (ex.: Hernán Crespo no São Paulo) é reconhecido automaticamente e inserido na escalação, sem exigir "Mover p/ clube" e sem alterar o clube do cadastro. O campo Técnico também passa a listar técnicos de outros clubes (com o nome do clube ao lado). O cadastro do técnico continua único, então o histórico por jogo fica correto.

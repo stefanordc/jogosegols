@@ -4395,13 +4395,13 @@ function findLinkedPlayer(entry,clubId){
 }
 // Vínculo óbvio (ignorando numeração da camisa): nomes compatíveis por tokens ("Aitor Paredes" ↔ "Paredes")
 // ou correspondência única por nome completo/popular no clube. Com mais de um candidato, não decide.
-function findObviousPlayer(entry,clubId){
+function findObviousPlayer(entry,clubId,{anyClub=false}={}){
   const isCoach=entry.tipo==='tecnico';
   const links=data.jogador_vinculos||[];
   const tokens=v=>normalizePlayerKey(v).split(' ').filter(Boolean);
   const contains=(a,b)=>b.length>0&&b.every(t=>a.includes(t))&&b.some(t=>t.length>=3);
   const pool=data.jogadores.filter(p=>
-    p.clube_id===clubId&&(p.posicao==='Técnico')===isCoach&&
+    (anyClub||p.clube_id===clubId)&&(p.posicao==='Técnico')===isCoach&&
     !hasConflictingPlayerLink(p.id,entry,links)
   );
   const sources=[entry.nome,entry.urlSlugName].map(tokens).filter(s=>s.length>0);
@@ -4432,18 +4432,30 @@ function matchLineupPerson(entry,clubId,usedIds=new Set()){
   const linkedById=findLinkedPlayerById(entry);
   if(linkedById&&!usedIds.has(linkedById.id))return linkedById;
   const linked=findLinkedPlayer(entry,clubId);
-  if(linked&&linked.clube_id===clubId&&!usedIds.has(linked.id))return linked;
   const isCoach=entry.tipo==='tecnico';
+  if(linked&&(linked.clube_id===clubId||(isCoach&&linked.posicao==='Técnico'))&&!usedIds.has(linked.id))return linked;
   const pool=data.jogadores.filter(p=>
     p.clube_id===clubId&&
     (isCoach?p.posicao==='Técnico':p.posicao!=='Técnico')&&
     !usedIds.has(p.id)
   );
-  if(!pool.length)return null;
-  const strict=matchStrictLineupEntry(entry,buildPlayerMatchInfo(pool));
-  if(strict)return strict;
-  const obvious=findObviousPlayer(entry,clubId);
-  return obvious&&!usedIds.has(obvious.id)?obvious:null;
+  if(pool.length){
+    const strict=matchStrictLineupEntry(entry,buildPlayerMatchInfo(pool));
+    if(strict)return strict;
+    const obvious=findObviousPlayer(entry,clubId);
+    if(obvious&&!usedIds.has(obvious.id))return obvious;
+  }
+  if(isCoach){
+    // Técnico pode ter passado por mais de um clube (cadastro único): aceita técnico cadastrado em outro clube.
+    const anyPool=data.jogadores.filter(p=>p.posicao==='Técnico'&&!usedIds.has(p.id));
+    if(anyPool.length){
+      const strictAny=matchStrictLineupEntry(entry,buildPlayerMatchInfo(anyPool));
+      if(strictAny)return strictAny;
+      const obviousAny=findObviousPlayer(entry,clubId,{anyClub:true});
+      if(obviousAny&&!usedIds.has(obviousAny.id))return obviousAny;
+    }
+  }
+  return null;
 }
 function matchLineupBatch(entries,clubId){
   const results=new Array(entries.length).fill(null);
@@ -11398,7 +11410,20 @@ function renderGameForm(){
       if(extraId)inc.add(extraId);
       return playerOptions(lineup[side].clubId,lineupExcludeSet(side,skipType,skipIndex),inc);
     };
-    const sideCoachOptions=(extraId='')=>coachOptions(lineup[side].clubId,extraId||lineup[side].coachId);
+    const sideCoachOptions=(extraId='')=>{
+      const own=coachOptions(lineup[side].clubId,extraId||lineup[side].coachId);
+      if(!lineup[side].clubId)return own;
+      const ids=new Set(own.map(o=>o.id));
+      const others=data.jogadores
+        .filter(p=>p.posicao==='Técnico'&&!ids.has(p.id))
+        .sort((a,b)=>a.nome_popular.localeCompare(b.nome_popular,'pt-BR'))
+        .map(p=>{
+          const it=playerOptionItem(p,{showShirt:false});
+          const cn=p.clube_id?name('clubes',p.clube_id):'';
+          return cn?{...it,search:`${it.search} ${cn}`,optionHtml:it.optionHtml.replace(/<\/span>$/,`<small> · ${esc(cn)}</small></span>`)}:it;
+        });
+      return [...own,...others];
+    };
 
     formationInput.addEventListener('input',()=>{lineup[side].formation=formationInput.value});
 
