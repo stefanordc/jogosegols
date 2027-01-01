@@ -9753,10 +9753,8 @@ function jogos(){
   renderRealizedGamesTab(filled);
 }
 function renderRealizedGamesTab(filled){
+  filter.attendance='all';
   if(jogosAutoRound){
-    if((filter.lineup||'with')!=='without'&&(filter.attendance||'all')!=='zero'){
-      filter.round=resolveLastLineupRound(filled);
-    }
     jogosAutoRound=false;
   }
   const toolbar=document.createElement('div');
@@ -9765,7 +9763,7 @@ function renderRealizedGamesTab(filled){
   toolbar.querySelector('#batch-lineup-btn').onclick=()=>{edit=null;pendingFuturePrefill=null;lineupBatchQueue=null;lastInsertedGame=null;returnToGameFormAfterEdit=false;editingBatchItemIndex=null;initialLineupPasteMode='batch';jogosView='form';notify('');render();window.scrollTo({top:0,behavior:'smooth'})};
   toolbar.querySelector('#new-game-btn').onclick=()=>{edit=null;pendingFuturePrefill=null;lineupBatchQueue=null;lastInsertedGame=null;returnToGameFormAfterEdit=false;editingBatchItemIndex=null;initialLineupPasteMode='single';jogosView='form';notify('');render();window.scrollTo({top:0,behavior:'smooth'})};
   content.append(toolbar);
-  filters({club:true,round:true,lineup:true,attendance:true,roundNav:true});
+  filters({club:true,round:true,lineup:true,roundNav:true});
   const js=filtered();
   const total=js.length;
   const totalAllRounds=filter.round
@@ -13844,8 +13842,9 @@ function bindGameSelection(p,visible){
     headChk.indeterminate=total>0&&total<selectable.length;
     bar.hidden=!total;
     if(!total){bar.innerHTML='';return}
-    bar.innerHTML=`<div class="bulk-bar-info"><strong>${fmt(total)} ${total===1?'jogo selecionado':'jogos selecionados'}</strong></div><div class="bulk-bar-actions"><button type="button" class="secondary" data-clear-games>Limpar seleção</button><button type="button" class="danger" data-delete-games>Excluir selecionados</button></div>`;
+    bar.innerHTML=`<div class="bulk-bar-info"><strong>${fmt(total)} ${total===1?'jogo selecionado':'jogos selecionados'}</strong></div><div class="bulk-bar-actions"><button type="button" class="secondary" data-clear-games>Limpar seleção</button><button type="button" class="secondary" data-edit-round-games>Editar rodada</button><button type="button" class="danger" data-delete-games>Excluir selecionados</button></div>`;
     bar.querySelector('[data-clear-games]').onclick=()=>{selectedGameIds.clear();sync()};
+    bar.querySelector('[data-edit-round-games]').onclick=()=>editSelectedGamesRound();
     bar.querySelector('[data-delete-games]').onclick=()=>deleteSelectedGames();
   };
   headChk.onchange=()=>{
@@ -13861,6 +13860,69 @@ function bindGameSelection(p,visible){
   sync();
 }
 function gamesCountLabel(n){return `${fmt(n)} ${n===1?'jogo':'jogos'}`}
+function editSelectedGamesRound(){
+  const games=[...selectedGameIds].map(id=>get('jogos',id)).filter(j=>j&&!j._pending);
+  if(!games.length||busy||document.querySelector('#edit-round-dialog'))return;
+  const dialog=document.createElement('dialog');
+  dialog.id='edit-round-dialog';
+  const rounds=[...new Set(games.map(j=>String(j.rodada??'').trim()).filter(Boolean))];
+  dialog.innerHTML=`
+    <div class="dialog-header"><div><h2>Editar rodada em massa</h2><p>${games.length} ${games.length===1?'jogo selecionado':'jogos selecionados'}${rounds.length?` · rodada atual: ${esc(rounds.slice(0,6).join(', '))}${rounds.length>6?'…':''}`:''}</p></div><button type="button" class="secondary dialog-close" aria-label="Fechar">×</button></div>
+    <form>
+      <label>Nova rodada<input name="rodada" type="text" autocomplete="off" required placeholder="Ex.: 12, Oitavas de final"></label>
+      <div class="dialog-message error" role="alert" hidden></div>
+      <div class="actions"><button type="submit">Aplicar a ${games.length} ${games.length===1?'jogo':'jogos'}</button><button type="button" class="secondary" data-cancel>Cancelar</button></div>
+    </form>`;
+  document.body.append(dialog);
+  const msg=dialog.querySelector('.dialog-message');
+  const form=dialog.querySelector('form');
+  const close=()=>{dialog.close();dialog.remove()};
+  dialog.querySelector('[data-cancel]').onclick=close;
+  dialog.querySelector('.dialog-close').onclick=close;
+  dialog.addEventListener('cancel',()=>dialog.remove());
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    const newRound=String(form.elements.namedItem('rodada').value??'').trim();
+    msg.hidden=true;
+    if(!newRound){msg.textContent='Informe a rodada.';msg.hidden=false;return}
+    const ids=new Set(games.map(j=>j.id));
+    const simulated=data.jogos.map(j=>ids.has(j.id)?{...j,rodada:newRound}:j);
+    const conflicts=games.filter(g=>{
+      const blocked=roundClubIds(simulated,g.campeonato_id,newRound,g.data,g.id);
+      return (g.casa_id&&blocked.has(g.casa_id))||(g.fora_id&&blocked.has(g.fora_id));
+    });
+    if(conflicts.length){
+      msg.textContent=`Conflito: um dos clubes já tem jogo na rodada "${newRound}" do mesmo campeonato/temporada em: ${conflicts.slice(0,5).map(describe).join('; ')}${conflicts.length>5?`; e mais ${conflicts.length-5}`:''}.`;
+      msg.hidden=false;
+      return;
+    }
+    const submitBtn=form.querySelector('[type="submit"]');
+    submitBtn.disabled=true;
+    busy=true;
+    try{
+      const allIds=[...ids];
+      const updated=new Map();
+      for(let i=0;i<allIds.length;i+=100){
+        const chunk=allIds.slice(i,i+100);
+        const {data:rows,error}=await db.from('jogos').update({rodada:newRound}).in('id',chunk).select('*');
+        if(error)throw error;
+        for(const r of rows||[])updated.set(r.id,r);
+      }
+      data.jogos=data.jogos.map(j=>updated.get(j.id)||j);
+      scheduleCachePersist(['jogos']);
+      selectedGameIds.clear();
+      dialog.close();dialog.remove();
+      render();
+      notify(`Rodada "${newRound}" aplicada a ${updated.size} ${updated.size===1?'jogo':'jogos'}.`);
+    }catch(err){
+      msg.textContent='Não foi possível atualizar a rodada. '+(err.message||'Falha de conexão.');
+      msg.hidden=false;
+      submitBtn.disabled=false;
+    }finally{busy=false}
+  };
+  dialog.showModal();
+  form.elements.namedItem('rodada').focus();
+}
 function deleteSelectedGames(){
   const games=[...selectedGameIds].map(id=>get('jogos',id)).filter(j=>j&&!j._pending);
   if(!games.length)return;
