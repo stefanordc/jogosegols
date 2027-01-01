@@ -199,3 +199,7 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 139
 - **Técnico em mais de um clube**: ao colar uma escalação, o técnico cadastrado em outro clube (ex.: Hernán Crespo no São Paulo) é reconhecido automaticamente e inserido na escalação, sem exigir "Mover p/ clube" e sem alterar o clube do cadastro. O campo Técnico também passa a listar técnicos de outros clubes (com o nome do clube ao lado). O cadastro do técnico continua único, então o histórico por jogo fica correto.
+
+### Versão 140
+- **Removidos da interface**: público, taxa de ocupação, estádio e árbitro. Saíram o menu **Análise de público**, as abas **Estádios** e **Árbitros** em Cadastros, os campos do formulário de jogo (incluindo portões fechados), as colunas e detalhes de jogos, a seção de público/estádio do clube, as métricas de público na visão geral e os avisos de "sem público". A colagem de jogos passa a ignorar essas colunas e o estádio não é mais obrigatório para salvar.
+- **Dados preservados**: nada foi apagado do banco. Jogos já salvos mantêm seus valores (e a edição de um jogo antigo não os altera); novos jogos são gravados sem esses campos.

@@ -1734,7 +1734,7 @@ let gamePage=1, clubPage=1, playerPage=1, roundCamp='', clubStatsId='', gameSort
 let clubList={camp:'',season:'current',country:''}, clubView={camp:'',season:'current'}, clubCardPage=1, scorerSort={key:'gols',dir:'desc'};
 let campViewId='', campTab='classificacao', campCardPage=1, campListFilter={country:''}, campStandingsState={season:'',round:'',autoRound:true,gamesScope:'round',futuresScope:'round'}, campLeaderFilter={season:'',club:'',pos:'',query:''};
 let jogadoresTab='artilharia', jogadoresFilter={periodMode:'season',season:'current',year:'current',camp:'',playCountry:'',club:'',nationality:'',pos:'',query:''}, duplasMode='combined';
-const names={danger:['Danger','Exclusões em massa que não podem ser desfeitas.'],home:['Visão geral','Acompanhe os indicadores da sua base de futebol.'],cadastros:['Cadastros','Gerencie campeonatos, clubes, estádios, jogadores e árbitros.'],jogos:['Jogos','Consulte indicadores e registre partidas com escalações e gols.'],clubes:['Clubes','Escolha um clube para ver os resultados, a tabela, o elenco e o público.'],campeonato:['Campeonato','Escolha um campeonato para ver a classificação, artilharia, assistências e participações em gols.'],jogadores:['Jogadores','Rankings de artilharia, assistências, participação em gols e duplas de ataque.'],analise:['Análise de público','Compare clubes, campeonatos e rodadas.'],desempenho:['Desempenho','Classificação e indicadores de cada clube.']};
+const names={danger:['Danger','Exclusões em massa que não podem ser desfeitas.'],home:['Visão geral','Acompanhe os indicadores da sua base de futebol.'],cadastros:['Cadastros','Gerencie campeonatos, clubes e jogadores.'],jogos:['Jogos','Consulte indicadores e registre partidas com escalações e gols.'],clubes:['Clubes','Escolha um clube para ver os resultados, a tabela e o elenco.'],campeonato:['Campeonato','Escolha um campeonato para ver a classificação, artilharia, assistências e participações em gols.'],jogadores:['Jogadores','Rankings de artilharia, assistências, participação em gols e duplas de ataque.'],analise:['Análise de público','Compare clubes, campeonatos e rodadas.'],desempenho:['Desempenho','Classificação e indicadores de cada clube.']};
 const tableIndexCache=new Map();
 function get(t,id){
   if(!id)return undefined;
@@ -2094,7 +2094,7 @@ function getOverdueGames(today=todayIso()){
     const hasUnregisteredOrNoSquadClub=!sideRequiresLineup(j.campeonato_id,j.casa_id)||!sideRequiresLineup(j.campeonato_id,j.fora_id);
     const attendanceEmpty=j.publico==null;
     const attendanceZero=!attendanceEmpty&&Number(j.publico)===0;
-    const missingAttendance=!isClosedGatesGame(j)&&!hasUnregisteredOrNoSquadClub&&(attendanceEmpty||attendanceZero);
+    const missingAttendance=false;
     if(!missingLineup&&!missingAttendance)continue;
     const reasons=[];
     if(missingLineup)reasons.push('Sem escalação');
@@ -2191,7 +2191,7 @@ function updateOverdueNotificationUI(){
     }else if(postponedCount>0){
       label=`${count} jogos pendentes (incluindo ${postponedCount} ${postponedCount===1?'jogo adiado que já ocorreu':'jogos adiados que já ocorreram'}) — clique para ver`;
     }else{
-      label=`${count} ${count===1?'jogo atrasado':'jogos atrasados'} (sem escalação ou sem público) — clique para ver`;
+      label=`${count} ${count===1?'jogo atrasado':'jogos atrasados'} (sem escalação) — clique para ver`;
     }
   }
   btn.title=label;
@@ -2223,12 +2223,12 @@ function openOverdueGamesDialog({autoTriggered=false,triggeredMap=null}={}){
       : `${countText} de Jogos Adiados cuja data estimada já passou e aguardam preenchimento.`;
   }else if(hasPostponedOverdue&&hasRealizedOverdue){
     subtitle=autoTriggered
-      ? 'Há jogos realizados pendentes (sem escalação/público) e jogos adiados cuja data estimada já passou sem preenchimento.'
+      ? 'Há jogos realizados pendentes (sem escalação) e jogos adiados cuja data estimada já passou sem preenchimento.'
       : `${countText} aguardando preenchimento (jogos realizados incompletos e jogos adiados que já ocorreram).`;
   }else{
     subtitle=autoTriggered
-      ? 'Jogos realizados em data anterior a hoje que ainda estão sem escalação ou com público igual a 0.'
-      : `${countText} com data anterior a hoje aguardando preenchimento de escalação ou público.`;
+      ? 'Jogos realizados em data anterior a hoje que ainda estão sem escalação.'
+      : `${countText} com data anterior a hoje aguardando preenchimento da escalação.`;
   }
 
   const listHtml=ordered.length
@@ -3781,7 +3781,7 @@ function parseLineupMatchHeaderLine(line){
     publico=parsePasteAttendance(trimmed[4]);
     rodadaRaw=isEmptyPasteToken(trimmed[5])?'':trimmed[5];
   }
-  return {data:isoDate,casaRaw:trimmed[1],foraRaw:trimmed[2],estadioRaw,publico,rodadaRaw};
+  return {data:isoDate,casaRaw:trimmed[1],foraRaw:trimmed[2],estadioRaw:'',publico:null,rodadaRaw};
 }
 const DEFAULT_TABULAR_COL_MAP={
   matchId:0,rodada:1,data:2,horario:3,mandante:4,golsMandante:5,golsVisitante:6,visitante:7,
@@ -3979,9 +3979,9 @@ function parseTabularGamesPaste(raw){
     const foraRaw=getCol('visitante').trim();
     const golsCasa=parseNonNegInt(getCol('golsMandante'))??0;
     const golsFora=parseNonNegInt(getCol('golsVisitante'))??0;
-    const estadioRaw=getCol('estadio').trim();
-    const arbitroRaw=getCol('arbitro').trim();
-    const publico=parsePasteAttendance(getCol('publico'));
+    const estadioRaw='';
+    const arbitroRaw='';
+    const publico=null;
     const equipeRaw=getCol('equipe').trim();
     const tipo=parseLineupRoleToken(getCol('condicao'));
     const camisa=parsePasteShirtNumber(getCol('camisa'));
@@ -5821,7 +5821,7 @@ function readCadastroPins(){try{const raw=JSON.parse(localStorage.getItem('jg-ca
 function storeCadastroPins(pins){localStorage.setItem('jg-cadastro-pins:'+user?.id,JSON.stringify(pins))}
 function cadastros(){
   content.innerHTML='';
-  tabs([['campeonatos','Campeonatos'],['clubes','Clubes'],['estadios','Estádios'],['jogadores','Jogadores'],['arbitros','Árbitros']],reg,v=>{reg=v;edit=null;image=null;selectedPlayerIds.clear();lastSelectedPlayerId=null;render()});
+  tabs([['campeonatos','Campeonatos'],['clubes','Clubes'],['jogadores','Jogadores']],reg,v=>{reg=v;edit=null;image=null;selectedPlayerIds.clear();lastSelectedPlayerId=null;render()});
   const player=reg==='jogadores', stadium=reg==='estadios', referee=reg==='arbitros';
   const canPinPais=!edit&&(reg==='clubes'||reg==='estadios');
   const canPinPlayer=!edit&&player;
@@ -10634,10 +10634,12 @@ function renderGameForm(){
         ${field('Gols casa','gols_casa',x.gols_casa??'','number','min="0" step="1"')}
         ${field('Gols fora','gols_fora',x.gols_fora??'','number','min="0" step="1"')}
         ${combo('Fora','fora_id',gameClubOptions(x.campeonato_id,x.casa_id,x.rodada,x.data,activeEditId),x.fora_id)}
+        <div hidden aria-hidden="true" data-legacy-game-fields>
         <div class="stadium-field"><button type="button" class="stadium-add" data-new-stadium>+ Cadastrar</button>${combo('Estádio','estadio_id',options('estadios'),x.estadio_id)}<small class="pasted-stadium-hint" data-pasted-stadium-hint hidden></small></div>
         ${combo('Árbitro','arbitro_id',options('arbitros'),x.arbitro_id,true,'Opcional · pesquisa ou cadastra')}
         ${field('Público','publico',x.portoes_fechados?'0':(x.publico==null?'':fmt(x.publico)),'text','inputmode="numeric" autocomplete="off" placeholder="Opcional" pattern="[0-9.]+"',false)}
         <label class="closed-gates-check" style="display:inline-flex;align-items:center;gap:8px;min-height:42px;white-space:nowrap;cursor:pointer" title="Partida sem entrada de torcedores (não entra na taxa de ocupação média)"><input type="checkbox" name="portoes_fechados" style="width:16px;height:16px;min-height:0;padding:0;margin:0;flex-shrink:0" ${x.portoes_fechados?'checked':''}><span>Portões fechados</span></label>
+        </div>
       </div>
       <div class="positions-row" id="positions-row">
         <label>Posição do mandante<input name="posicao_casa" type="number" min="1" step="1" value="${esc(x.posicao_casa??'')}" placeholder="Ex.: 4"></label>
@@ -10647,7 +10649,7 @@ function renderGameForm(){
         <label data-penalty-field ${x.penaltis?'':'hidden'}>Gols Pênalti Fora<input name="gols_penalti_fora" type="number" min="0" step="1" value="${esc(x.gols_penalti_fora??'')}" placeholder="Ex.: 4"></label>
       </div>
       <div class="position-conflict-inline" id="position-conflict-inline" role="alert" hidden></div>
-      <div class="result"><span>Vencedor: <strong id="winner">—</strong></span><span id="penalty-winner-wrap" hidden>Vencedor nos pênaltis: <strong id="penalty-winner">—</strong></span><span>Capacidade: <strong id="capacity">—</strong></span><span>Tx. ocupação: <strong id="occupation">—</strong></span></div>
+      <div class="result"><span>Vencedor: <strong id="winner">—</strong></span><span id="penalty-winner-wrap" hidden>Vencedor nos pênaltis: <strong id="penalty-winner">—</strong></span><span hidden><strong id="capacity">—</strong><strong id="occupation">—</strong></span></div>
     </div>
     ${lineupImportMarkup}
     <div class="lineup-grid">
@@ -13537,6 +13539,7 @@ function renderGameForm(){
     if(!v.data||!v.rodada?.trim())return fail('Informe a data e a rodada da partida.');
     if(!v.campeonato_id)return fail('Selecione o campeonato na lista.');
     const campObjForSubmit=get('campeonatos',v.campeonato_id);
+    if(!activeEditId){v.estadio_id='';v.arbitro_id='';v.publico='';v.portoes_fechados=false}
     const isSquadOnlySubmit=campOnlySquadLineups(campObjForSubmit);
     const isFlexibleCampSubmit=campAllowsUnregisteredClub(campObjForSubmit);
     const casaId=v.casa_id||null, foraId=v.fora_id||null;
@@ -13545,9 +13548,9 @@ function renderGameForm(){
     const unregHomeSubmit=isSquadOnlySubmit&&!casaId;
     const allowFreeStadiumSubmit=isSquadOnlySubmit&&(!casaId||!clubHasRegisteredSquad(casaId));
     let estadioId=unregHomeSubmit?null:(v.estadio_id||null);
-    const estadioNomeUnreg=(!estadioId&&allowFreeStadiumSubmit)?stadium.input.value.trim():'';
-    if(!estadioId&&!allowFreeStadiumSubmit){
-      const rawStadiumToCreate=String(stadium.input.value.trim()||activePastedStadiumRaw||'').trim();
+    const estadioNomeUnreg='';
+    if(false&&!estadioId&&!allowFreeStadiumSubmit){
+      const rawStadiumToCreate='';
       if(casaId&&rawStadiumToCreate){
         try{
           const rawPubDigits=String(v.publico??'').replace(/\D+/g,'');
@@ -13597,7 +13600,7 @@ function renderGameForm(){
     if(hasPublico&&(!Number.isInteger(Number(rawPublico))||Number(rawPublico)<0||Number(rawPublico)>2147483647))return fail('Informe um público válido.');
     const publicoVal=closedGates?0:(hasPublico?Number(rawPublico):null);
     const cap=estadioId?capacity(v):null;
-    if(estadioId&&!cap)return fail('Estádio sem capacidade válida.');
+
 
     const roundTrim=v.rodada.trim();
     const campFormatSubmit=normalizeCampFormat(campObjForSubmit?.formato);
@@ -14200,12 +14203,6 @@ function openGameDetailDialog(gameId){
         <div class="gd-score-team is-away"><span>${esc(awayName)}</span>${awayCrest}</div>
       </div>
       ${isPenaltyGame(g)?`<div class="gd-penalty-bar">Pênaltis: <strong>${esc(g.gols_penalti_casa)} × ${esc(g.gols_penalti_fora)}</strong> · Vencedor nos pênaltis: <strong>${esc(gamePenaltyWinnerLabel(g))}</strong></div>`:''}
-      <div class="gd-meta-bar">
-        <span><strong>Estádio:</strong> ${esc(stadiumName)}${capTxt?` (${capTxt})`:''}</span>
-        ${refName?`<span><strong>Árbitro:</strong> ${esc(refName)}</span>`:''}
-        <span><strong>Público:</strong> ${esc(publicoTxt)}</span>
-        <span><strong>Ocupação:</strong> <span class="${!closedGates&&Number(g.ocupacao)>100?'warn':''}">${esc(occTxt)}</span></span>
-      </div>
       ${hasAnyGoals?`
         <div class="gd-goals-panel">
           <div class="gd-goals-col">${buildGoalsForSide('casa')}</div>
@@ -14259,10 +14256,6 @@ function renderGameList(){
     {key:'gols_casa',label:'Gols casa',type:'number',defaultDir:'desc'},
     {key:'gols_fora',label:'Gols fora',type:'number',defaultDir:'desc'},
     {key:'fora',label:'Fora',type:'string',defaultDir:'asc'},
-    {key:'estadio',label:'Estádio',type:'string',defaultDir:'asc'},
-    {key:'arbitro',label:'Árbitro',type:'string',defaultDir:'asc'},
-    {key:'publico',label:'Público',type:'number',defaultDir:'desc'},
-    {key:'ocupacao',label:'Tx. ocupação',type:'number',defaultDir:'desc'},
     {key:'vencedor',label:'Vencedor',type:'string',defaultDir:'asc'},
     {key:'adiado',label:'Adiado',sortable:false},
     {key:'acoes',label:'Ações',sortable:false}
@@ -14316,7 +14309,7 @@ function renderGameList(){
         ocupacao:closedGates||j.ocupacao==null?null:Number(j.ocupacao),
         vencedor:winnerLabel
       },
-      cells:[selectCell,date(j.data),esc(campLabel),esc(j.rodada),casaCell,fmt(j.gols_casa),fmt(j.gols_fora),foraCell,estadioCell,arbitroCell,publicoCell,ocupacaoCell,winnerCell,adiadoCell,j._pending?'<span class="saving-pill">Salvando…</span>':actions(j)]
+      cells:[selectCell,date(j.data),esc(campLabel),esc(j.rodada),casaCell,fmt(j.gols_casa),fmt(j.gols_fora),foraCell,winnerCell,adiadoCell,j._pending?'<span class="saving-pill">Salvando…</span>':actions(j)]
     };
   });
   const {panel:p,sorted,pageInfo}=sortableTable({
@@ -14566,10 +14559,10 @@ function clubDetail(){
   metrics([['Jogos',fmt(total.jogos)],['Vitórias',fmt(total.v)],['Empates',fmt(total.e)],['Derrotas',fmt(total.d)],['Gols marcados',fmt(total.gf)],['Gols sofridos',fmt(total.ga)],['Aproveitamento',orDash(total.aprov,pct)],['% de vitórias',orDash(total.winPct,pct)]]);
   content.lastElementChild.classList.add('metrics-4');
 
-  const cells=(label,t)=>[label,fmt(t.jogos),fmt(t.v),fmt(t.e),fmt(t.d),fmt(t.gf),fmt(t.ga),fmt(t.gf-t.ga),orDash(t.aprov,pct),orDash(t.media,fmt),fmt(t.publico),fmt(t.cs),fmt(t.cg)];
+  const cells=(label,t)=>[label,fmt(t.jogos),fmt(t.v),fmt(t.e),fmt(t.d),fmt(t.gf),fmt(t.ga),fmt(t.gf-t.ga),orDash(t.aprov,pct),fmt(t.cs),fmt(t.cg)];
   const campRows=[...group(games,j=>j.campeonato_id)].sort(([a],[b])=>name('campeonatos',a).localeCompare(name('campeonatos',b),'pt-BR')).map(([id,arr])=>cells(esc(name('campeonatos',id)),clubTotals(clubId,arr)));
   sectionHeading('Total por campeonato');
-  table(['Campeonato','Jogos','Vitórias','Empates','Derrotas','Gols marcados','Gols sofridos','Saldo','Aproveitamento','Média de público','Público total','Clean sheets','Clean goals'],games.length?[...campRows,cells('<strong>Total geral</strong>',total).map((c,i)=>i?`<strong>${c}</strong>`:c)]:[]);
+  table(['Campeonato','Jogos','Vitórias','Empates','Derrotas','Gols marcados','Gols sofridos','Saldo','Aproveitamento','Clean sheets','Clean goals'],games.length?[...campRows,cells('<strong>Total geral</strong>',total).map((c,i)=>i?`<strong>${c}</strong>`:c)]:[]);
 
   const entries=games
     .filter(j=>Number.isInteger(j.posicao_casa)&&j.posicao_casa>=1&&Number.isInteger(j.posicao_fora)&&j.posicao_fora>=1)
@@ -14671,7 +14664,6 @@ function clubDetail(){
   const mark=content.children.length;
   clubScorersTable(clubId,games);
   left.append(...[...content.children].slice(mark));
-  clubStadiumSection(clubId,games,total);
   right.append(...[...content.children].slice(mark));
   split.append(left,right);content.append(split);
 }
@@ -15283,8 +15275,6 @@ function renderCampStandingsTab(campObj){
       <td class="col-left">${homeCell}</td>
       <td><strong>${fmt(j.gols_casa)} x ${fmt(j.gols_fora)}</strong></td>
       <td class="col-left">${awayCell}</td>
-      <td class="col-left">${esc(gameStadiumName(j))}</td>
-      <td>${isClosedGatesGame(j)?'<span class="muted-tag" title="Público: 0 (Portões fechados)">Portões fechados</span>':(j.publico==null?'—':fmt(j.publico))}</td>
     </tr>`;
   }).join('');
 
@@ -15301,7 +15291,7 @@ function renderCampStandingsTab(campObj){
     </div>
     <div class="scroll">
       <table>
-        <thead><tr><th>Data</th><th>Rodada</th><th class="col-left">Casa</th><th>Placar</th><th class="col-left">Fora</th><th class="col-left">Estádio</th><th>Público</th></tr></thead>
+        <thead><tr><th>Data</th><th>Rodada</th><th class="col-left">Casa</th><th>Placar</th><th class="col-left">Fora</th></tr></thead>
         <tbody>${realizedRowsHtml}</tbody>
       </table>
       ${displayedRealized.length?'':'<div class="empty">Nenhum jogo realizado encontrado.</div>'}
@@ -16519,4 +16509,4 @@ function desempenho(){
   };
   renderPerfTable();
 }
-function home(){content.innerHTML='';const active=realizedGames();let s=stats(active);metrics([['Partidas',fmt(s.jogos)],['Clubes',fmt(data.clubes.length)],['Campeonatos',fmt(data.campeonatos.length)],['Estádios',fmt(data.estadios.length)],['Público total',fmt(s.total)],['Média ocupação',s.ocupCount?pct(s.ocup):'—']]);const p=panel('<h2>Seu espaço de análise</h2><p>Cadastre campeonatos, clubes e estádios antes de registrar partidas. Os indicadores são calculados apenas com seus registros reais.</p><div class="actions"><button data-go="cadastros">Cadastrar dados</button><button class="secondary" data-go="jogos">Registrar partida</button></div>');p.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>navigate(b.dataset.go));let points=[...group(active,j=>j.data.slice(0,7))].sort(([a],[b])=>a.localeCompare(b)).map(([label,arr])=>({label:label.slice(5)+'/'+label.slice(0,4),value:stats(arr).media})).filter(pt=>pt.value!=null);chart(points,'Evolução mensal do público','media')}
+function home(){content.innerHTML='';const active=realizedGames();let s=stats(active);metrics([['Partidas',fmt(s.jogos)],['Clubes',fmt(data.clubes.length)],['Campeonatos',fmt(data.campeonatos.length)]]);const p=panel('<h2>Seu espaço de análise</h2><p>Cadastre campeonatos e clubes antes de registrar partidas. Os indicadores são calculados apenas com seus registros reais.</p><div class="actions"><button data-go="cadastros">Cadastrar dados</button><button class="secondary" data-go="jogos">Registrar partida</button></div>');p.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>navigate(b.dataset.go));}
