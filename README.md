@@ -210,3 +210,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 142
 - **Colar lista de clubes**: clubes já cadastrados (mesmo nome e país, ou vinculados antes) são ignorados automaticamente. Quando o nome é parecido com um clube existente (ex.: "Vasco" × "Vasco da Gama"), o sistema pergunta se deve **vincular** ao existente (e ignorar) ou cadastrar como novo.
+
+### Versão 143
+- **Clube já existente no banco**: se o salvamento falhar com `clubes_nome_pais_key` (o clube existe no Supabase mas não estava na lista carregada no navegador), o sistema busca o clube no banco, carrega na lista local e, numa fila de colagem, ignora o item e segue para o próximo.

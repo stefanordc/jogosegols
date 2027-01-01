@@ -5454,6 +5454,27 @@ async function save(t,payload,extra=null){
     if(insertedStadiumId){try{await db.from('estadios').delete().eq('id',insertedStadiumId)}catch{}}
     if(insertedCampId){try{await db.from('campeonatos').delete().eq('id',insertedCampId)}catch{}}
     if(submitBtn?.isConnected){submitBtn.disabled=false;submitBtn.textContent=prevBtnText}
+    if(t==='clubes'&&e.code==='23505'&&payload?.nome){
+      try{
+        const {data:found}=await db.from('clubes').select('*').eq('nome',payload.nome).eq('pais',payload.pais).limit(1);
+        const ex=found?.[0];
+        if(ex){
+          if(!(data.clubes||[]).some(c=>c.id===ex.id))data.clubes=[...data.clubes,ex];
+          scheduleCachePersist(['clubes']);
+          if(page==='cadastros'&&!wasEdit&&clubQueue?.items?.length){
+            const curItem=clubQueue.items[clubQueue.index];
+            if(curItem){curItem.status='saved';curItem.duplicate=true}
+            const nextIdx=findNextUnsavedIndex(clubQueue,clubQueue.index);
+            if(nextIdx===-1){clubQueue=null;clubQueueSavedPrefix=''}
+            else{clubQueue.index=nextIdx;clubQueueSavedPrefix=`"${ex.nome}" já existia no banco (carregado e ignorado). `}
+          }
+          render();
+          notify(`"${ex.nome}" (${ex.pais}) já existe no banco e não estava na sua lista local. Ele foi carregado e não será duplicado.`);
+          busy=false;
+          return;
+        }
+      }catch{}
+    }
     const migrationHint=t==='arbitros'&&isMissingTableError(e)
       ?'Execute o arquivo migration_arbitros.sql no SQL Editor do Supabase antes de salvar árbitros.'
       :t==='clubes'&&isMissingColumnError(e)
