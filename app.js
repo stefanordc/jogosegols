@@ -3458,14 +3458,20 @@ function clubAcronym(nameStr){
   return toks.map(t=>t[0]).join('');
 }
 function clubAliasesStorageKey(){return 'jg-club-aliases:'+(user?.id||'anon')}
+const REMOVED_CLUB_ALIAS_KEYS=['atletico goianiense'];
 function readClubAliases(){
   const out={};
   try{
     const raw=JSON.parse(localStorage.getItem(clubAliasesStorageKey())||'{}');
-    if(raw&&typeof raw==='object'&&!Array.isArray(raw))Object.assign(out,raw);
+    if(raw&&typeof raw==='object'&&!Array.isArray(raw)){
+      let dirty=false;
+      for(const k of REMOVED_CLUB_ALIAS_KEYS)if(k in raw){delete raw[k];dirty=true}
+      if(dirty)try{localStorage.setItem(clubAliasesStorageKey(),JSON.stringify(raw))}catch{}
+      Object.assign(out,raw);
+    }
   }catch{}
   for(const row of (data.clube_vinculos||[])){
-    if(row?.chave&&row?.clube_id)out[row.chave]=row.clube_id;
+    if(row?.chave&&row?.clube_id&&!REMOVED_CLUB_ALIAS_KEYS.includes(row.chave))out[row.chave]=row.clube_id;
   }
   return out;
 }

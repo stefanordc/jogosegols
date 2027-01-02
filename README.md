@@ -222,3 +222,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 146
 - **Clubes em jogos colados**: o clube só é identificado por **nome exato** (ou vínculo salvo). Acabou a aproximação por nome parecido (ex.: "Atlético Goianiense" → "Atlético"). Se não houver correspondência exata, o sistema pede para vincular ou cadastrar o clube.
+
+### Versão 147
+- **Vínculo errado removido**: havia um vínculo salvo "Atlético Goianiense" → "Atlético" (criado pela aproximação antiga). Ele foi apagado do banco e ignorado no navegador. Agora o jogo para pedindo para vincular ou cadastrar o clube "Atlético Goianiense".
