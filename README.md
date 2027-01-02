@@ -213,3 +213,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 143
 - **Clube já existente no banco**: se o salvamento falhar com `clubes_nome_pais_key` (o clube existe no Supabase mas não estava na lista carregada no navegador), o sistema busca o clube no banco, carrega na lista local e, numa fila de colagem, ignora o item e segue para o próximo.
+
+### Versão 144
+- **Colagem de jogos**: removida a validação de estádio e de público na revisão antes de salvar ("Estádio não identificado automaticamente" não aparece mais). Estádio não é mais cadastrado automaticamente ao colar.

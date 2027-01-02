@@ -8979,29 +8979,14 @@ async function evaluateAndPrepareAutoSave(item,queue,otherPendingItems=[]){
     if(foraId&&blocked.has(foraId))reasons.push(`${name('clubes',foraId)} já possui jogo cadastrado na rodada ${roundTrim}.`);
   }
 
-  let estadioId=prefill.estadio_id||prefill.existingGame?.estadio_id||null;
-  let estadioNomeUnreg=estadioId?null:(prefill.estadio_nome||prefill.existingGame?.estadio_nome||null);
+  let estadioId=editId?(prefill.existingGame?.estadio_id||null):null;
+  let estadioNomeUnreg=null;
   let needsAutoCreateStadium=false;
-  const freeStadiumAllowed=squadOnly&&(!casaId||!clubHasRegisteredSquad(casaId));
-  if(!estadioId&&!estadioNomeUnreg){
-    if(prefill.estadioRaw){
-      if(freeStadiumAllowed)estadioNomeUnreg=prefill.estadioRaw;
-      else if(casaId)needsAutoCreateStadium=true;
-      else reasons.push(`Estádio "${prefill.estadioRaw}" não encontrado no cadastro.`);
-    }else if(casaId){
-      estadioId=resolveAutoStadiumIdForClub(casaId);
-      if(!estadioId)reasons.push('Estádio não identificado automaticamente.');
-    }else{
-      reasons.push('Estádio não informado.');
-    }
-  }
 
   const publicoVal=prefill.publico!=null
     ? Number(prefill.publico)
     : (prefill.existingGame?.publico!=null?Number(prefill.existingGame.publico):null);
-  if(publicoVal!==null&&(!Number.isInteger(publicoVal)||publicoVal<0||publicoVal>2147483647)){
-    reasons.push('Público inválido.');
-  }
+
   let cap=estadioId?(editId&&prefill.existingGame?.estadio_id===estadioId?prefill.existingGame.capacidade:get('estadios',estadioId)?.capacidade??null):null;
 
   const golsCasa=prefill.gols_casa!=null?Number(prefill.gols_casa):(prefill.existingGame?.gols_casa!=null?Number(prefill.existingGame.gols_casa):null);
