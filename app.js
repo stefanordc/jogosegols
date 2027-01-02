@@ -4464,8 +4464,6 @@ function matchLineupPerson(entry,clubId,usedIds=new Set()){
   if(pool.length){
     const strict=matchStrictLineupEntry(entry,buildPlayerMatchInfo(pool));
     if(strict)return strict;
-    const obvious=findObviousPlayer(entry,clubId);
-    if(obvious&&!usedIds.has(obvious.id))return obvious;
   }
   if(isCoach){
     // Técnico pode ter passado por mais de um clube (cadastro único): aceita técnico cadastrado em outro clube.
@@ -4473,8 +4471,6 @@ function matchLineupPerson(entry,clubId,usedIds=new Set()){
     if(anyPool.length){
       const strictAny=matchStrictLineupEntry(entry,buildPlayerMatchInfo(anyPool));
       if(strictAny)return strictAny;
-      const obviousAny=findObviousPlayer(entry,clubId,{anyClub:true});
-      if(obviousAny&&!usedIds.has(obviousAny.id))return obviousAny;
     }
   }
   return null;
@@ -4510,7 +4506,6 @@ function matchLineupBatch(entries,clubId){
   });
   if(info.length){
     apply(entry=>matchStrictLineupEntry(entry,info));
-    apply(entry=>findObviousPlayer(entry,clubId));
   }
   return results;
 }

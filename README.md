@@ -216,3 +216,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 144
 - **Colagem de jogos**: removida a validação de estádio e de público na revisão antes de salvar ("Estádio não identificado automaticamente" não aparece mais). Estádio não é mais cadastrado automaticamente ao colar.
+
+### Versão 145
+- **Escalações coladas**: a identificação de jogadores e técnicos passa a usar apenas **nome exato** (popular ou completo), além de vínculos salvos por ID/URL ou por nome. Acabou o palpite por nome parecido (ex.: "Paredes" ↔ "Aitor Paredes"). Quem não for encontrado continua aparecendo como não identificado, com as opções de **vincular a um cadastro existente** ou **cadastrar na hora** (botão direito na linha).
