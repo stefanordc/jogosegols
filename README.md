@@ -219,3 +219,6 @@ Requer `migration_campeonato_temporada_escalacoes.sql` executado no SQL Editor d
 
 ### Versão 145
 - **Escalações coladas**: a identificação de jogadores e técnicos passa a usar apenas **nome exato** (popular ou completo), além de vínculos salvos por ID/URL ou por nome. Acabou o palpite por nome parecido (ex.: "Paredes" ↔ "Aitor Paredes"). Quem não for encontrado continua aparecendo como não identificado, com as opções de **vincular a um cadastro existente** ou **cadastrar na hora** (botão direito na linha).
+
+### Versão 146
+- **Clubes em jogos colados**: o clube só é identificado por **nome exato** (ou vínculo salvo). Acabou a aproximação por nome parecido (ex.: "Atlético Goianiense" → "Atlético"). Se não houver correspondência exata, o sistema pede para vincular ou cadastrar o clube.

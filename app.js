@@ -3529,63 +3529,9 @@ function matchClubByPastedName(clubName,clubList,opts={}){
   };
   const exact=pool.filter(c=>normalizePlayerKey(c.label)===key);
   if(exact.length)return disambiguate(exact);
-  const targetRawCoreStr=clubRawCoreTokens(clubName).join(' ');
-  if(targetRawCoreStr){
-    const rawCoreExact=pool.filter(c=>clubRawCoreTokens(c.label).join(' ')===targetRawCoreStr);
-    if(rawCoreExact.length)return disambiguate(rawCoreExact);
-  }
-  const targetCore=clubCoreTokens(clubName);
-  const targetCoreStr=targetCore.join(' ');
-  if(targetCoreStr){
-    const coreExact=pool.filter(c=>clubCoreTokens(c.label).join(' ')===targetCoreStr);
-    if(coreExact.length)return disambiguate(coreExact);
-  }
-  const targetBaseCoreStr=clubBaseCoreTokens(clubName).join(' ');
-  if(targetBaseCoreStr){
-    const baseCoreExact=pool.filter(c=>clubBaseCoreTokens(c.label).join(' ')===targetBaseCoreStr);
-    if(baseCoreExact.length)return disambiguate(baseCoreExact);
-  }
-  const fullTarget=key.split(' ').filter(Boolean);
-  const scored=[];
-  for(const c of pool){
-    const ck=normalizePlayerKey(stripClubCountryCodeSuffix(c.label));
-    const candCore=clubCoreTokens(c.label);
-    const candFull=ck.split(' ').filter(Boolean);
-    const seqMatch=ck.length>=3&&(hasTokenSequence(key,ck)||hasTokenSequence(ck,key));
-    const aInB=candCore.length>0&&candCore.every(t=>fullTarget.includes(t))&&candCore.some(t=>t.length>=4);
-    const bInA=targetCore.length>0&&targetCore.every(t=>candFull.includes(t))&&targetCore.some(t=>t.length>=4);
-    if(seqMatch||aInB||bInA){
-      const overlap=candCore.filter(t=>targetCore.includes(t)).length;
-      const distinctiveOverlap=candCore.filter(t=>targetCore.includes(t)&&!CLUB_GENERIC_TOKENS.has(t)).length;
-      const extraDiff=Math.abs(candCore.length-targetCore.length);
-      const candPais=normalizeText((get('clubes',c.id)||c)?.pais||'');
-      const hintMatch=hintCountry&&candPais===hintCountry?1:0;
-      scored.push({c,hintMatch,distinctiveOverlap,overlap,exactAllCand:aInB?1:0,seq:seqMatch?1:0,extraDiff});
-    }
-  }
-  if(scored.length){
-    scored.sort((a,b)=>b.hintMatch-a.hintMatch||b.distinctiveOverlap-a.distinctiveOverlap||b.overlap-a.overlap||b.exactAllCand-a.exactAllCand||a.extraDiff-b.extraDiff||b.seq-a.seq);
-    const best=scored[0];
-    const tied=scored.filter(x=>x.hintMatch===best.hintMatch&&x.distinctiveOverlap===best.distinctiveOverlap&&x.overlap===best.overlap&&x.exactAllCand===best.exactAllCand&&x.extraDiff===best.extraDiff).map(x=>x.c);
-    return disambiguate(tied);
-  }
-  const loose=pool.filter(c=>{
-    const ck=normalizePlayerKey(stripClubCountryCodeSuffix(c.label));
-    return ck.length>=4&&(key.includes(ck)||ck.includes(key));
-  });
-  const looseMatch=disambiguate(loose);
-  if(looseMatch)return looseMatch;
-  const targetAcr=clubAcronym(clubName);
-  if(targetAcr.length>=3){
-    const acrMatches=pool.filter(c=>normalizePlayerKey(stripClubCountryCodeSuffix(c.label))===targetAcr);
-    const hit=disambiguate(acrMatches);
-    if(hit)return hit;
-  }
-  if(key.length>=3&&key.length<=5&&/^[a-z]+$/.test(key)){
-    const revAcrMatches=pool.filter(c=>clubAcronym(c.label)===key);
-    const hit=disambiguate(revAcrMatches);
-    if(hit)return hit;
-  }
+  const exactNoSuffix=pool.filter(c=>normalizePlayerKey(stripClubCountryCodeSuffix(c.label))===normalizePlayerKey(stripClubCountryCodeSuffix(clubName)));
+  if(exactNoSuffix.length)return disambiguate(exactNoSuffix);
+  // Somente nome exato (ou vínculo salvo). Sem aproximação por nome parecido.
   return null;
 }
 const STADIUM_NOISE_TOKENS=new Set(['estadio','arena','municipal','estadual','nacional','olimpico','olympico','stadium','stadion','stade','stadio','campo','parque','complexo','esportivo','desportivo','jornalista','governador','presidente','prefeito','de','da','do','dos','das','del','la','el','the','of','fc','sc']);
